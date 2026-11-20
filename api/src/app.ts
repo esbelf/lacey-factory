@@ -185,10 +185,26 @@ export function createApp(deps: AppDeps) {
     const cfg = shopifyConfig();
     if (cfg.mode === "off") return c.json({ error: "Shopify is off." }, 404);
     const raw = await c.req.text();
+    // Rejections say why (never the body or secret), since Shopify's own log only shows the status.
+    const rejected = (reason: string) =>
+      console.warn("Shopify webhook rejected:", {
+        reason,
+        topic: c.req.header("x-shopify-topic"),
+        shop: c.req.header("x-shopify-shop-domain"),
+        webhookId: c.req.header("x-shopify-webhook-id"),
+        hasHmac: Boolean(c.req.header("x-shopify-hmac-sha256")),
+        contentLength: c.req.header("content-length"),
+        contentEncoding: c.req.header("content-encoding"),
+        bodyBytes: Buffer.byteLength(raw, "utf8"),
+      });
     if (!cfg.clientSecret || !verifyShopifyHmac(raw, c.req.header("x-shopify-hmac-sha256"), cfg.clientSecret)) {
+      rejected(cfg.clientSecret ? "bad HMAC" : "SHOPIFY_CLIENT_SECRET not set");
       return c.json({ error: "Unauthorized" }, 401);
     }
-    if (c.req.header("x-shopify-shop-domain") !== cfg.shop) return c.json({ error: "Unknown shop" }, 401);
+    if (c.req.header("x-shopify-shop-domain") !== cfg.shop) {
+      rejected(`shop isn't ${cfg.shop}`);
+      return c.json({ error: "Unknown shop" }, 401);
+    }
     const topic = c.req.header("x-shopify-topic") ?? "";
     if (!ORDER_TOPICS.has(topic)) return c.body(null, 200);
     const hook = parseOrderWebhook((name) => c.req.header(name), raw);
