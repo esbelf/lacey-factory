@@ -104,12 +104,12 @@ describe("ShopifyAdmin", () => {
       const r = responses.shift()!;
       return new Response(JSON.stringify(r.body), { status: r.status });
     }) as typeof fetch;
-    const api = new ShopifyAdmin({ shop: "lakemat-2.myshopify.com", clientId: "id", clientSecret: "s", apiVersion: "2026-01", fetch: fetchFn });
+    const api = new ShopifyAdmin({ shop: "wnummb-xe.myshopify.com", clientId: "id", clientSecret: "s", apiVersion: "2026-01", fetch: fetchFn });
     expect(await api.getOrder("gid://shopify/Order/1")).toEqual({ id: "gid://shopify/Order/1" });
     const err = await api.getOrder("gid://shopify/Order/1").catch((e) => e);
     expect(err).toBeInstanceOf(ShopifyError);
     expect(err.retryable).toBe(true);
-    expect(calls[0]).toContain("https://lakemat-2.myshopify.com/admin/oauth/access_token");
+    expect(calls[0]).toContain("https://wnummb-xe.myshopify.com/admin/oauth/access_token");
     expect(calls[1]).toContain("/admin/api/2026-01/graphql.json");
     expect(calls[1]).toContain('"x-shopify-access-token":"tok"');
     expect(calls).toHaveLength(3); // one login
@@ -278,7 +278,7 @@ describe("POST /api/webhooks/shopify", () => {
 
   beforeAll(async () => {
     process.env.SHOPIFY_MODE = "fake";
-    process.env.SHOPIFY_SHOP = "lakemat-2.myshopify.com";
+    process.env.SHOPIFY_SHOP = "wnummb-xe.myshopify.com";
     process.env.SHOPIFY_CLIENT_SECRET = "webhook-secret";
     const pg = drizzle(new PGlite(), { schema });
     await migrate(pg, { migrationsFolder: "drizzle" });
@@ -307,7 +307,7 @@ describe("POST /api/webhooks/shopify", () => {
   const body = JSON.stringify({ id: 42, admin_graphql_api_id: "gid://shopify/Order/42" });
   const good = {
     "x-shopify-topic": "orders/paid",
-    "x-shopify-shop-domain": "lakemat-2.myshopify.com",
+    "x-shopify-shop-domain": "wnummb-xe.myshopify.com",
     "x-shopify-webhook-id": "wh-1",
     "x-shopify-hmac-sha256": signShopifyBody(body, "webhook-secret"),
   };

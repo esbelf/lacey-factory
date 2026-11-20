@@ -41,7 +41,7 @@ export const ORDER_FIELDS = `
 export const WEBHOOK_TOPICS = ["ORDERS_PAID", "ORDERS_UPDATED", "ORDERS_CANCELLED"] as const;
 
 export type ShopifyOptions = {
-  /** lakemat-2.myshopify.com */
+  /** wnummb-xe.myshopify.com */
   shop: string;
   clientId: string;
   clientSecret: string;

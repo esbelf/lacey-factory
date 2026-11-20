@@ -51,7 +51,7 @@ x-api-env: &api-env
   AMAZON_SYNC_EVERY: ${AMAZON_SYNC_EVERY:-15m}
   # Shopify orders arrive by webhook: off | fake (`npm run simulate:shopify`) | live.
   SHOPIFY_MODE: ${SHOPIFY_MODE:-off}
-  SHOPIFY_SHOP: ${SHOPIFY_SHOP:-lakemat-2.myshopify.com}
+  SHOPIFY_SHOP: ${SHOPIFY_SHOP:-wnummb-xe.myshopify.com}
   SHOPIFY_CLIENT_ID: ${SHOPIFY_CLIENT_ID:-}
   SHOPIFY_CLIENT_SECRET: ${SHOPIFY_CLIENT_SECRET:-}
   SHOPIFY_API_VERSION: ${SHOPIFY_API_VERSION:-2026-01}

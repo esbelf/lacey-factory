@@ -75,7 +75,7 @@ export function shopifyConfig() {
     /** off: webhooks rejected, no pulls. fake: JSON orders in SHOPIFY_FAKE_DIR. live: Admin API. */
     mode: (env("SHOPIFY_MODE") ?? "off") as ShopifyMode,
     /** The US store (also sells to Canada). */
-    shop: env("SHOPIFY_SHOP") ?? "lakemat-2.myshopify.com",
+    shop: env("SHOPIFY_SHOP") ?? "wnummb-xe.myshopify.com",
     clientId: env("SHOPIFY_CLIENT_ID"),
     /** Also the key Shopify signs webhooks with. */
     clientSecret: env("SHOPIFY_CLIENT_SECRET"),
