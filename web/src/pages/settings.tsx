@@ -281,6 +281,9 @@ function SizesSection({
                   <Field label="Cut length (ft)" hint="Off the roll, with hems">
                     <Input name="cutLengthFt" type="number" step="0.01" min="0" inputMode="decimal" defaultValue={size.cutLengthFt} className="w-32" required />
                   </Field>
+                  <Field label="Pieces per cut" hint="2 = split down the middle">
+                    <Input name="piecesPerCut" type="number" step="1" min="1" inputMode="numeric" defaultValue={size.piecesPerCut} className="w-24" required />
+                  </Field>
                   <Field label="Used for">
                     <Input name="productFamily" defaultValue={size.productFamily ?? ""} className="w-52" />
                   </Field>
@@ -321,6 +324,7 @@ function SizesSection({
                   <div className="tabular-nums">
                     {formatFeet(size.cutLengthFt)} <span className="text-muted">× {formatFeet(size.widthFt)}</span>
                   </div>
+                  {size.piecesPerCut > 1 && <div className="text-xs text-muted">{size.piecesPerCut} pieces per cut</div>}
                 </div>
                 <div className="min-w-32 flex-1 text-sm">
                   <div className="text-xs text-muted">Used for</div>
@@ -348,6 +352,9 @@ function SizesSection({
               </Field>
               <Field label="Cut length (ft)" hint="Off the roll, e.g. 26">
                 <Input name="cutLengthFt" type="number" step="0.01" min="0" inputMode="decimal" className="w-32" required />
+              </Field>
+              <Field label="Pieces per cut" hint="2 = split down the middle">
+                <Input name="piecesPerCut" type="number" step="1" min="1" inputMode="numeric" defaultValue={1} className="w-24" required />
               </Field>
               <Field label="Used for">
                 <Input name="productFamily" placeholder="e.g. LakeMat / MuckMat XL" className="w-52" />

@@ -1,0 +1,1 @@
+ALTER TABLE "cut_sizes" ADD COLUMN "pieces_per_cut" integer DEFAULT 1 NOT NULL;

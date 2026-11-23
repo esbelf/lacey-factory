@@ -57,6 +57,12 @@ export const cutSizes = pgTable(
     label: text("label").notNull(), // e.g. "12x24"
     widthFt: feet("width_ft").notNull(),
     cutLengthFt: feet("cut_length_ft").notNull(), // length taken off the roll, e.g. 26
+    /**
+     * Pieces each cut length is split into across the roll width. HPG-57 kayak
+     * mats: 11' off a 15' roll, cut down the middle into two 7.5' x 11' pieces.
+     * Each piece records its share of the length (pieces.cut_length_ft).
+     */
+    piecesPerCut: integer("pieces_per_cut").notNull().default(1),
     productFamily: text("product_family"), // e.g. "LakeMat / MuckMat XL"
     // false: cut pieces go straight to inventory (geogrid, SandMat on N06).
     requiresSewing: boolean("requires_sewing").notNull().default(true),
@@ -163,7 +169,8 @@ export const pieces = pgTable(
     cutSizeId: uuid("cut_size_id")
       .notNull()
       .references(() => cutSizes.id),
-    cutLengthFt: feet("cut_length_ft").notNull(), // copied at cut time
+    // This piece's share of the roll length, at cut time (half the cut for a 2-per-cut size).
+    cutLengthFt: feet("cut_length_ft").notNull(),
     cutOn: date("cut_on", { mode: "string" }).notNull(), // copied for FIFO ordering
     status: pieceStatus("status").notNull().default("cut"),
     sewnBy: sewnBy("sewn_by"),

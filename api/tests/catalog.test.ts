@@ -21,8 +21,8 @@ beforeAll(async () => {
 });
 
 describe("LakeMat catalog", () => {
-  it("adds the four materials, 30 sizes, 44 products and 12 boxes", async () => {
-    expect(await loadCatalog(db)).toEqual({ materials: 4, sizes: 30, products: 44, components: 18, suppliers: 1, boxes: 12, parts: 3 });
+  it("adds the four materials, 32 sizes, 44 products and 12 boxes", async () => {
+    expect(await loadCatalog(db)).toEqual({ materials: 4, sizes: 32, products: 44, components: 20, suppliers: 1, boxes: 12, parts: 3 });
   });
 
   it("adds nothing the second time", async () => {
@@ -91,5 +91,19 @@ describe("LakeMat catalog", () => {
     expect(uses["Boatlift Mat OneSetOfLegs"]).toEqual(["1×TerraTex HPG-57 6x14"]);
     expect(uses["DockMat Extra Wide"]).toEqual(["1×TerraTex HPG-57 9x14"]);
     expect(uses["Boatlift Mat Pontoon"]).toEqual(["1×TerraTex HPG-57 24x14"]);
+  });
+});
+
+describe("HPG-57 kayak mats", () => {
+  it("cuts 6x6 and 6x9 two to a length, and gives the products their recipe", async () => {
+    const sizes = await listCutSizes(db);
+    const hpg = (label: string) => sizes.find((s) => s.materialName === "TerraTex HPG-57" && s.size.label === label)!.size;
+    expect(hpg("6x9")).toMatchObject({ widthFt: 7.5, cutLengthFt: 11, piecesPerCut: 2, active: false });
+    expect(hpg("6x6")).toMatchObject({ widthFt: 7.5, piecesPerCut: 2, active: false });
+    expect(hpg("6x14").piecesPerCut).toBe(1);
+
+    const byName = Object.fromEntries((await listProducts(db)).map((p) => [p.product.name, p]));
+    expect(byName["Kayak Mat Large 6x9"].uses).toMatchObject([{ label: "6x9", qty: 1 }]);
+    expect(byName["Kayak Mat Medium 6x6"].uses).toMatchObject([{ label: "6x6", qty: 1 }]);
   });
 });

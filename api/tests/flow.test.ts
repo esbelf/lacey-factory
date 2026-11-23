@@ -1,6 +1,7 @@
 // End-to-end production flow against a real Postgres (PGlite, in-process).
 // Cut lengths here are test values, not Lacey's real numbers.
 import { PGlite } from "@electric-sql/pglite";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -194,5 +195,48 @@ describe("production flow", () => {
     expect((await getRoll(db, rollId))!.status).toBe("closed");
     await svc.reopenRoll(db, rollId);
     expect((await getRoll(db, rollId))!.status).toBe("partially_cut");
+  });
+});
+
+describe("sizes split across the roll width (HPG-57 kayak mats)", () => {
+  let hpgId: string;
+  let kayak9: string;
+  let rollId: string;
+
+  beforeAll(async () => {
+    hpgId = (await svc.createMaterial(db, { name: "HPG", requiresSewing: true, defaultWidthFt: 15 })).id;
+    // 11' off a 15' roll, cut down the middle into two 7.5' x 11' pieces.
+    kayak9 = (await svc.createCutSize(db, { materialId: hpgId, label: "6x9", widthFt: 7.5, cutLengthFt: 11, piecesPerCut: 2 })).id;
+    rollId = (await svc.createRoll(db, ME, { materialId: hpgId, widthFt: 15, lengthFt: 100, receivedOn: "2026-11-01" })).id;
+  });
+
+  it("makes two pieces per cut length and uses the length once", async () => {
+    await svc.recordCut(db, ME, { rollId, cutOn: "2026-11-02", lines: [{ cutSizeId: kayak9, qty: 4 }] });
+    const roll = (await getRoll(db, rollId))!;
+    expect(roll.totals).toEqual([{ label: "6x9", qty: 4, feet: 22 }]);
+    expect(roll.remainingFt).toBe(78);
+    const rows = await db.select().from(schema.pieces).where(eq(schema.pieces.rollId, rollId));
+    expect(rows.map((p) => p.cutLengthFt)).toEqual([5.5, 5.5, 5.5, 5.5]);
+  });
+
+  it("refuses an odd number of pieces", async () => {
+    await expect(
+      svc.recordCut(db, ME, { rollId, cutOn: "2026-11-02", lines: [{ cutSizeId: kayak9, qty: 3 }] }),
+    ).rejects.toThrow(/2 pieces to a cut/);
+  });
+
+  it("checks remaining length in whole cuts", async () => {
+    // 78' left = 7 cuts of 11' (77'), so 14 pieces fit and 16 don't.
+    await expect(
+      svc.recordCut(db, ME, { rollId, cutOn: "2026-11-03", lines: [{ cutSizeId: kayak9, qty: 16 }] }),
+    ).rejects.toThrow(/needs 88' but only 78' is left/);
+    await svc.recordCut(db, ME, { rollId, cutOn: "2026-11-03", lines: [{ cutSizeId: kayak9, qty: 14 }] });
+    expect((await getRoll(db, rollId))!.remainingFt).toBe(1);
+  });
+
+  it("splits an odd length so the pair still adds up", async () => {
+    const odd = await svc.createCutSize(db, { materialId: hpgId, label: "odd", widthFt: 7.5, cutLengthFt: 0.25, piecesPerCut: 2 });
+    await svc.recordCut(db, ME, { rollId, cutOn: "2026-11-03", lines: [{ cutSizeId: odd.id, qty: 2 }] });
+    expect((await getRoll(db, rollId))!.remainingFt).toBe(0.75);
   });
 });

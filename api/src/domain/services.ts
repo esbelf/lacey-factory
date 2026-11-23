@@ -15,7 +15,7 @@ import {
   summitShipments,
 } from "../db/schema";
 import type { DB, Tx } from "../db/types";
-import { formatFeet, subtractFeet, sumFeet } from "@lacey-factory/shared/feet";
+import { formatFeet, splitFeet, subtractFeet, sumFeet } from "@lacey-factory/shared/feet";
 
 import { UserError } from "./errors";
 
@@ -35,6 +35,12 @@ function assertLines(lines: Line[]) {
 }
 
 const now = () => new Date();
+
+function assertPiecesPerCut(n: number | undefined) {
+  if (n !== undefined && (!Number.isInteger(n) || n < 1)) {
+    throw new UserError("Pieces per cut must be a whole number of 1 or more.");
+  }
+}
 
 /** Undoing sewing or a receipt would pull sold pieces back; the sale has to be undone first. */
 async function refuseIfSold(tx: Tx, where: SQL) {
@@ -74,6 +80,8 @@ export async function createCutSize(
     label: string;
     widthFt: number;
     cutLengthFt: number;
+    /** Pieces each cut length is split into (default 1). */
+    piecesPerCut?: number;
     productFamily?: string | null;
     sortOrder?: number;
     /** Defaults to the material's setting. */
@@ -85,6 +93,7 @@ export async function createCutSize(
   if (!(input.widthFt > 0) || !(input.cutLengthFt > 0)) {
     throw new UserError("Width and cut length must be greater than 0.");
   }
+  assertPiecesPerCut(input.piecesPerCut);
   const dup = await db
     .select({ id: cutSizes.id })
     .from(cutSizes)
@@ -99,6 +108,7 @@ export async function createCutSize(
       label,
       widthFt: input.widthFt,
       cutLengthFt: input.cutLengthFt,
+      piecesPerCut: input.piecesPerCut ?? 1,
       productFamily: input.productFamily?.trim() || null,
       sortOrder: input.sortOrder ?? 0,
       requiresSewing: input.requiresSewing ?? mat.requiresSewing,
@@ -115,11 +125,19 @@ export async function createCutSize(
 export async function updateCutSize(
   db: DB,
   id: string,
-  input: { cutLengthFt?: number; productFamily?: string | null; sortOrder?: number; active?: boolean; requiresSewing?: boolean },
+  input: {
+    cutLengthFt?: number;
+    piecesPerCut?: number;
+    productFamily?: string | null;
+    sortOrder?: number;
+    active?: boolean;
+    requiresSewing?: boolean;
+  },
 ) {
   if (input.cutLengthFt !== undefined && !(input.cutLengthFt > 0)) {
     throw new UserError("Cut length must be greater than 0.");
   }
+  assertPiecesPerCut(input.piecesPerCut);
   await db.transaction(async (tx) => {
     await tx.update(cutSizes).set(input).where(eq(cutSizes.id, id));
     if (input.requiresSewing === false) {
@@ -204,10 +222,21 @@ export async function recordCut(
         throw new UserError("One of the sizes doesn't belong to this roll's material.");
       }
       if (!s.active) throw new UserError(`Size ${s.label} is turned off in settings.`);
+      if (l.qty % s.piecesPerCut !== 0) {
+        throw new UserError(
+          `${s.label} comes ${s.piecesPerCut} pieces to a cut, so cut ${s.piecesPerCut}, ${s.piecesPerCut * 2}, … pieces, not ${l.qty}.`,
+        );
+      }
     }
 
+    // Quantities are pieces. A size split across the width takes one cut length per piecesPerCut pieces.
     const remaining = subtractFeet(roll.lengthFt, await usedFeet(tx, roll.id));
-    const needed = sumFeet(input.lines.map((l) => sizeById.get(l.cutSizeId)!.cutLengthFt * l.qty));
+    const needed = sumFeet(
+      input.lines.map((l) => {
+        const s = sizeById.get(l.cutSizeId)!;
+        return s.cutLengthFt * (l.qty / s.piecesPerCut);
+      }),
+    );
     if (needed > remaining) {
       throw new UserError(
         `That needs ${formatFeet(needed)} but only ${formatFeet(remaining)} is left on ${roll.appCode}.`,
@@ -220,13 +249,16 @@ export async function recordCut(
       .returning();
 
     // Sizes that aren't sewn (geogrid, SandMat) go straight to inventory.
+    // Each piece records its share of the length, so used feet and fabric cost add up.
     const rows = input.lines.flatMap((l) => {
-      const sewn = sizeById.get(l.cutSizeId)!.requiresSewing;
-      return Array.from({ length: l.qty }, () => ({
+      const s = sizeById.get(l.cutSizeId)!;
+      const sewn = s.requiresSewing;
+      const shares = splitFeet(s.cutLengthFt, s.piecesPerCut);
+      return Array.from({ length: l.qty }, (_, i) => ({
         cutSessionId: session.id,
         rollId: roll.id,
         cutSizeId: l.cutSizeId,
-        cutLengthFt: sizeById.get(l.cutSizeId)!.cutLengthFt,
+        cutLengthFt: shares[i % s.piecesPerCut],
         cutOn: input.cutOn,
         status: sewn ? ("cut" as const) : ("in_stock" as const),
         sewnBy: sewn ? null : ("not_sewn" as const),

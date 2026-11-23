@@ -56,7 +56,12 @@ export async function refreshFabricCost(tx: Tx, saleId: string) {
     .innerJoin(rolls, eq(pieces.rollId, rolls.id))
     .where(eq(pieces.saleId, saleId));
   const short = await tx
-    .select({ qty: inventoryAdjustments.qty, cutLengthFt: cutSizes.cutLengthFt, materialId: cutSizes.materialId })
+    .select({
+      qty: inventoryAdjustments.qty,
+      cutLengthFt: cutSizes.cutLengthFt,
+      piecesPerCut: cutSizes.piecesPerCut,
+      materialId: cutSizes.materialId,
+    })
     .from(inventoryAdjustments)
     .innerJoin(cutSizes, eq(inventoryAdjustments.cutSizeId, cutSizes.id))
     .where(and(eq(inventoryAdjustments.saleId, saleId), lt(inventoryAdjustments.qty, 0)));
@@ -75,7 +80,7 @@ export async function refreshFabricCost(tx: Tx, saleId: string) {
       .where(and(eq(rolls.materialId, s.materialId), isNotNull(rolls.cost)))
       .orderBy(desc(rolls.receivedOn), desc(rolls.createdAt))
       .limit(1);
-    const c = roll ? pieceCost(s.cutLengthFt, roll) : null;
+    const c = roll ? pieceCost(s.cutLengthFt / s.piecesPerCut, roll) : null;
     if (c == null) missing = true;
     else costs.push(fromUnits(toUnits(c) * -s.qty));
   }

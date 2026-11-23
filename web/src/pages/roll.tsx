@@ -51,6 +51,7 @@ export function RollPage() {
                   id: s.id,
                   label: s.label,
                   cutLengthFt: s.cutLengthFt,
+                  piecesPerCut: s.piecesPerCut,
                   productFamily: s.productFamily,
                 }))}
               />

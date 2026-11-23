@@ -14,7 +14,17 @@ export type CatalogMaterial = {
   requiresSewing: boolean;
   defaultWidthFt: number | null; // usual roll width; null = not given yet
   /** requiresSewing on a size overrides the material's (SandMat on N06 isn't sewn). */
-  sizes: { label: string; widthFt: number; finishedLengthFt: number; usedFor: string; requiresSewing?: boolean }[];
+  sizes: {
+    label: string;
+    widthFt: number;
+    finishedLengthFt: number;
+    usedFor: string;
+    requiresSewing?: boolean;
+    /** Known cut length off the roll, with hems; otherwise the size starts at finishedLengthFt. */
+    cutLengthFt?: number;
+    /** Pieces each cut length is split into across the roll width (default 1). */
+    piecesPerCut?: number;
+  }[];
 };
 
 export const N06 = "TerraTex N06";
@@ -71,16 +81,20 @@ export const CATALOG_MATERIALS: CatalogMaterial[] = [
     ],
   },
   {
-    // 14' wide roll; each size takes its first number off the roll length.
+    // 15' wide roll; each size takes its first number off the roll length.
+    // Kayak 6x6 and 6x9 are split down the middle: one cut length (11' for
+    // 6x9) gives two 7.5'-wide pieces, each sewn into a mat (Eric, 2026-11-23).
     name: HPG57,
     requiresSewing: true,
-    defaultWidthFt: 14,
+    defaultWidthFt: 15,
     sizes: [
       { label: "6x14", widthFt: 14, finishedLengthFt: 6, usedFor: "DockMat Regular / Kayak Mat XL / Boatlift Extreme (×2) / OneSetOfLegs" },
       { label: "9x14", widthFt: 14, finishedLengthFt: 9, usedFor: "DockMat Extra Wide / PWC Boatlift" },
       { label: "14x14", widthFt: 14, finishedLengthFt: 14, usedFor: "Boatlift Large" },
       { label: "19x14", widthFt: 14, finishedLengthFt: 19, usedFor: "Boatlift XL" },
       { label: "24x14", widthFt: 14, finishedLengthFt: 24, usedFor: "Boatlift Pontoon" },
+      { label: "6x6", widthFt: 7.5, finishedLengthFt: 6, usedFor: "Kayak Mat Medium (2 per cut)", piecesPerCut: 2 },
+      { label: "6x9", widthFt: 7.5, finishedLengthFt: 9, cutLengthFt: 11, usedFor: "Kayak Mat Large (2 per cut)", piecesPerCut: 2 },
     ],
   },
 ];
@@ -110,6 +124,8 @@ export const CATALOG_PRODUCTS: CatalogProduct[] = [
   { name: "DockMat Regular", productLine: "DockMat", uses: [{ material: HPG57, size: "6x14", qty: 1 }] },
   { name: "DockMat Extra Wide", productLine: "DockMat", uses: [{ material: HPG57, size: "9x14", qty: 1 }] },
   { name: "Kayak Mat XL", productLine: "Kayak Mat", uses: [{ material: HPG57, size: "6x14", qty: 1 }] },
+  { name: "Kayak Mat Medium 6x6", productLine: "Kayak Mat", uses: [{ material: HPG57, size: "6x6", qty: 1 }] },
+  { name: "Kayak Mat Large 6x9", productLine: "Kayak Mat", uses: [{ material: HPG57, size: "6x9", qty: 1 }] },
   { name: "Boatlift Mat PWC", productLine: "Boatlift Mat", uses: [{ material: HPG57, size: "9x14", qty: 1 }] },
   { name: "Boatlift Mat Extreme", productLine: "Boatlift Mat", uses: [{ material: HPG57, size: "6x14", qty: 2 }] },
   { name: "Boatlift Mat OneSetOfLegs", productLine: "Boatlift Mat", uses: [{ material: HPG57, size: "6x14", qty: 1 }] },
@@ -162,8 +178,6 @@ export const CATALOG_PRODUCTS_WITHOUT_RECIPE: { name: string; productLine: strin
   ...["12x20", "12x30", "12x40"].map((v) => ({ name: `SandMat MAX ${v}`, productLine: "SandMat MAX" })),
   { name: "Lily Hammer Large", productLine: "Lily Hammer" },
   { name: "Lily Hammer XL", productLine: "Lily Hammer" },
-  { name: "Kayak Mat Medium 6x6", productLine: "Kayak Mat" },
-  { name: "Kayak Mat Large 6x9", productLine: "Kayak Mat" },
   { name: "Hydrilla Large 19'", productLine: "Hydrilla" },
   { name: "Hydrilla XL 24'", productLine: "Hydrilla" },
   { name: "Lake Buddy 6'", productLine: "Lake Buddy" },

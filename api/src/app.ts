@@ -32,6 +32,7 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date.");
 const ft = z.coerce.number().positive("Must be greater than 0.");
 const optionalFt = z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().nonnegative().nullable());
 const qty = z.coerce.number().int("Whole numbers only.").min(1, "Quantity must be at least 1.");
+const piecesPerCut = z.coerce.number().int("Whole numbers only.").min(1, "At least 1 piece per cut.");
 const dollars = z.coerce.number().nonnegative("Can't be negative.");
 const optionalDollars = z.preprocess((v) => (v === "" || v == null ? null : v), dollars.nullable());
 const id = z.string().uuid();
@@ -304,6 +305,7 @@ export function createApp(deps: AppDeps) {
           label: z.string().min(1, "Label is required."),
           widthFt: ft,
           cutLengthFt: ft,
+          piecesPerCut: piecesPerCut.default(1),
           productFamily: text,
           sortOrder: z.coerce.number().int().default(0),
           // "" = same as the material
@@ -317,10 +319,18 @@ export function createApp(deps: AppDeps) {
     .patch("/cut-sizes/:id", need("settings"), async (c) => {
       const i = await input(
         c,
-        z.object({ cutLengthFt: ft, productFamily: text, sortOrder: z.coerce.number().int(), active: checkbox, requiresSewing: checkbox }),
+        z.object({
+          cutLengthFt: ft,
+          piecesPerCut,
+          productFamily: text,
+          sortOrder: z.coerce.number().int(),
+          active: checkbox,
+          requiresSewing: checkbox,
+        }),
       );
       await svc.updateCutSize(c.var.db, param(c, "id"), {
         cutLengthFt: i.cutLengthFt,
+        piecesPerCut: i.piecesPerCut,
         productFamily: i.productFamily?.trim() || null,
         sortOrder: i.sortOrder,
         active: i.active,

@@ -54,7 +54,8 @@ export async function loadCatalog(db: DB): Promise<CatalogResult> {
               materialId: mat.id,
               label: s.label,
               widthFt: s.widthFt,
-              cutLengthFt: s.finishedLengthFt,
+              cutLengthFt: s.cutLengthFt ?? s.finishedLengthFt,
+              piecesPerCut: s.piecesPerCut ?? 1,
               productFamily: s.usedFor,
               sortOrder: i + 1,
               active: false,
@@ -75,6 +76,14 @@ export async function loadCatalog(db: DB): Promise<CatalogResult> {
           .values({ name: p.name, productLine: p.productLine, sortOrder: i + 1 })
           .returning({ id: products.id });
         added.products++;
+      } else {
+        // A recipe already set (by an earlier load or in Settings) is left alone.
+        const [has] = await tx
+          .select({ id: productComponents.id })
+          .from(productComponents)
+          .where(eq(productComponents.productId, prod.id))
+          .limit(1);
+        if (has) continue;
       }
       for (const u of p.uses) {
         const cutSizeId = sizeId.get(`${u.material}|${u.size}`);

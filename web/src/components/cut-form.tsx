@@ -6,7 +6,8 @@ import { post } from "../api";
 import { FormMessage, PendingContext, SubmitButton, useSubmit } from "./action-form";
 import { Field, Input } from "./ui";
 
-type Size = { id: string; label: string; cutLengthFt: number; productFamily: string | null };
+/** piecesPerCut > 1: one cut length is split across the width into that many pieces. */
+type Size = { id: string; label: string; cutLengthFt: number; piecesPerCut: number; productFamily: string | null };
 
 /** Tap +/− per size; shows how much roll is left before saving. */
 export function CutForm({
@@ -28,11 +29,13 @@ export function CutForm({
 
   const lines = sizes.filter((s) => (qty[s.id] ?? 0) > 0).map((s) => ({ cutSizeId: s.id, qty: qty[s.id] }));
   const needed = useMemo(
-    () => sumFeet(sizes.map((s) => s.cutLengthFt * (qty[s.id] ?? 0))),
+    () => sumFeet(sizes.map((s) => s.cutLengthFt * Math.ceil((qty[s.id] ?? 0) / s.piecesPerCut))),
     [sizes, qty],
   );
   const after = subtractFeet(remainingFt, needed);
   const set = (id: string, n: number) => setQty((q) => ({ ...q, [id]: Math.max(0, n) }));
+  // Pieces of a split size must come in whole cuts (2, 4, … for kayak mats).
+  const uneven = sizes.filter((s) => (qty[s.id] ?? 0) % s.piecesPerCut !== 0);
 
   if (sizes.length === 0) {
     return (
@@ -67,11 +70,14 @@ export function CutForm({
               <div>
                 <div className="text-lg font-semibold">{s.label}</div>
                 <div className="text-sm text-muted">
-                  {formatFeet(s.cutLengthFt)} each{s.productFamily ? ` · ${s.productFamily}` : ""}
+                  {s.piecesPerCut > 1
+                    ? `${formatFeet(s.cutLengthFt)} cut → ${s.piecesPerCut} pieces`
+                    : `${formatFeet(s.cutLengthFt)} each`}
+                  {s.productFamily ? ` · ${s.productFamily}` : ""}
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                <button type="button" aria-label={`One less ${s.label}`} onClick={() => set(s.id, n - 1)}
+                <button type="button" aria-label={`One less ${s.label}`} onClick={() => set(s.id, n - s.piecesPerCut)}
                   className="h-12 w-12 rounded-lg border border-line text-2xl font-semibold">−</button>
                 <input
                   aria-label={`${s.label} quantity`}
@@ -80,7 +86,7 @@ export function CutForm({
                   value={n}
                   onChange={(e) => set(s.id, parseInt(e.target.value || "0", 10) || 0)}
                 />
-                <button type="button" aria-label={`One more ${s.label}`} onClick={() => set(s.id, n + 1)}
+                <button type="button" aria-label={`One more ${s.label}`} onClick={() => set(s.id, n + s.piecesPerCut)}
                   className="h-12 w-12 rounded-lg bg-brand text-2xl font-semibold text-white">+</button>
               </div>
             </li>
@@ -102,6 +108,11 @@ export function CutForm({
         <strong>{formatFeet(after)}</strong> after this cut
         {after < 0 && " — not enough roll"}
       </div>
+      {uneven.map((s) => (
+        <p key={s.id} className="rounded-lg bg-danger/10 p-3 text-danger">
+          {s.label} comes {s.piecesPerCut} pieces to a cut. Enter a multiple of {s.piecesPerCut}.
+        </p>
+      ))}
 
       <div>
         <SubmitButton>Save cut</SubmitButton>
