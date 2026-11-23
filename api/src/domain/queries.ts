@@ -236,6 +236,7 @@ export async function listProducts(db: DB) {
     .select({
       product: products,
       qty: productComponents.qty,
+      cutSizeId: productComponents.cutSizeId,
       sizeLabel: cutSizes.label,
       materialName: materials.name,
     })
@@ -260,7 +261,7 @@ export async function listProducts(db: DB) {
   type Part = { steelItemId: string; qty: number; name: string };
   type Entry = {
     product: typeof products.$inferSelect;
-    uses: { qty: number; label: string; material: string }[];
+    uses: { cutSizeId: string; qty: number; label: string; material: string }[];
     steel: Part[];
     box: Part | null;
     parts: Part[];
@@ -281,8 +282,8 @@ export async function listProducts(db: DB) {
       };
       byId.set(r.product.id, entry);
     }
-    if (r.sizeLabel && r.materialName && r.qty != null) {
-      entry.uses.push({ qty: r.qty, label: r.sizeLabel, material: r.materialName });
+    if (r.cutSizeId && r.sizeLabel && r.materialName && r.qty != null) {
+      entry.uses.push({ cutSizeId: r.cutSizeId, qty: r.qty, label: r.sizeLabel, material: r.materialName });
     }
   }
   return [...byId.values()];

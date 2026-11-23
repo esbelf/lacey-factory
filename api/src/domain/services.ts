@@ -9,6 +9,8 @@ import {
   inventoryAdjustments,
   materials,
   pieces,
+  productComponents,
+  products,
   rolls,
   sewBatches,
   summitReceipts,
@@ -147,6 +149,27 @@ export async function updateCutSize(
         .where(and(eq(pieces.cutSizeId, id), eq(pieces.status, "cut"), isNull(pieces.voidedAt)));
     }
   });
+}
+
+/**
+ * Sets how many pieces of a cut size one product takes (its fabric recipe); 0 removes it.
+ * Switched-off sizes are allowed: catalog sizes start off until their cut length is set.
+ */
+export async function setProductFabric(db: DB, input: { productId: string; cutSizeId: string; qty: number }) {
+  if (!Number.isInteger(input.qty) || input.qty < 0) throw new UserError("Quantity must be a whole number, 0 or more.");
+  const [product] = await db.select({ id: products.id }).from(products).where(eq(products.id, input.productId));
+  if (!product) throw new UserError("Product not found.");
+  const [size] = await db.select({ id: cutSizes.id }).from(cutSizes).where(eq(cutSizes.id, input.cutSizeId));
+  if (!size) throw new UserError("Cut size not found.");
+  const where = and(eq(productComponents.productId, input.productId), eq(productComponents.cutSizeId, input.cutSizeId));
+  if (input.qty === 0) {
+    await db.delete(productComponents).where(where);
+    return;
+  }
+  await db
+    .insert(productComponents)
+    .values(input)
+    .onConflictDoUpdate({ target: [productComponents.productId, productComponents.cutSizeId], set: { qty: input.qty } });
 }
 
 // ───────────────────────── Rolls & cutting ─────────────────────────

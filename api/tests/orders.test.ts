@@ -16,7 +16,7 @@ import { SpApi, SpApiError } from "../src/amazon/sp-api";
 import { syncBegin, syncEnd, syncPage } from "../src/amazon/sync";
 import * as schema from "../src/db/schema";
 import type { DB } from "../src/db/types";
-import { applyOrder, getOrder, listOrders, mapSku, orderProblems, saveOrder, syncState } from "../src/domain/orders";
+import { applyOrder, getOrder, listOrders, mapSku, orderProblems, retryProblems, saveOrder, syncState } from "../src/domain/orders";
 import * as svc from "../src/domain/services";
 import { adjustSteel, createSteelItem, setProductSteel, steelSummary } from "../src/domain/steel";
 
@@ -231,6 +231,17 @@ describe("orders become sales", () => {
 
     await setProductSteel(db, { productId: bare, steelItemId: pole, qty: 2 });
     await syncEnd(db, null, 0); // every sync retries waiting lines
+    expect((await items(id))[0].state).toBe("recorded");
+  });
+
+  it("setting a product's fabric in Settings records orders waiting for it", async () => {
+    const [{ id: sandMat }] = await db.insert(schema.products).values({ name: "SandMat 7x20", productLine: "SandMat" }).returning();
+    await mapSku(db, ME, { source: "amazon", sku: "SM-7X20", productId: sandMat, qtyPerUnit: 1 });
+    const id = await save(fakeOrder({ market: "US", items: [{ sku: "SM-7X20", qty: 1, price: 99 }] }));
+    expect((await items(id))[0].state).toBe("needs_recipe");
+
+    await svc.setProductFabric(db, { productId: sandMat, cutSizeId: gridSize, qty: 1 });
+    await retryProblems(db); // what POST /api/products/:id/fabric does after saving
     expect((await items(id))[0].state).toBe("recorded");
   });
 

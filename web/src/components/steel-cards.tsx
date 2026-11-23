@@ -8,6 +8,11 @@ import { AddPanel, ChipTabs, EditableRow, Fact, OffTag, SectionHeader, controlRo
 import { Empty, Field, Input, Select } from "./ui";
 
 type StockItem = SteelData["items"][number];
+/** A cut size as Settings lists it (GET /api/cut-sizes). */
+type SizeRow = {
+  size: { id: string; label: string; productFamily: string | null; active: boolean };
+  materialName: string;
+};
 type Kind = StockItem["kind"];
 
 const COPY: Record<Kind, { title: string; intro: string; empty: string; add: string; placeholder: string }> = {
@@ -141,7 +146,17 @@ function productGroup(productLine: string) {
 }
 
 /** Settings → Products: what each product uses and ships in, editable here. */
-export function ProductsCard({ products, steelItems, canEdit }: { products: Product[]; steelItems: StockItem[]; canEdit: boolean }) {
+export function ProductsCard({
+  products,
+  steelItems,
+  sizes,
+  canEdit,
+}: {
+  products: Product[];
+  steelItems: StockItem[];
+  sizes: SizeRow[];
+  canEdit: boolean;
+}) {
   const steel = steelItems.filter((i) => i.active && i.kind === "steel");
   const boxes = steelItems.filter((i) => i.kind === "box" && i.active);
   const partItems = steelItems.filter((i) => i.kind === "part" && i.active);
@@ -153,8 +168,8 @@ export function ProductsCard({ products, steelItems, canEdit }: { products: Prod
   return (
     <>
       <SectionHeader title="Products">
-        What a sale takes out of stock. Nothing is set aside until it sells, and a product needs fabric or steel before it
-        can be sold. LakeMat and MuckMat draw from the same sewn N06 pieces.
+        What a sale takes out of stock: its fabric pieces, steel, parts and box. Nothing is set aside until it sells, and a
+        product needs fabric or steel before it can be sold. LakeMat and MuckMat draw from the same sewn N06 pieces.
       </SectionHeader>
       {products.length === 0 ? (
         <div className="p-6">
@@ -202,6 +217,7 @@ export function ProductsCard({ products, steelItems, canEdit }: { products: Prod
                           Sewing is charged per product sold, by who sewed its pieces, at the rate in place when it sells.
                         </p>
                       </ActionForm>
+                      <FabricForm productId={product.id} uses={uses} sizes={sizes} />
                       <div className="flex flex-wrap gap-x-10 gap-y-4 border-t border-line pt-4">
                         {boxes.length > 0 && (
                           <ActionForm action={post(`/api/products/${product.id}/box`)} className={controlRow}>
@@ -259,6 +275,46 @@ export function ProductsCard({ products, steelItems, canEdit }: { products: Prod
         </>
       )}
     </>
+  );
+}
+
+/** Sets how many pieces of a cut size one product takes; 0 removes it. Saving retries orders waiting for a recipe. */
+function FabricForm({ productId, uses, sizes }: { productId: string; uses: Product["uses"]; sizes: SizeRow[] }) {
+  if (sizes.length === 0) return null;
+  const materials = [...new Set(sizes.map((s) => s.materialName))];
+  return (
+    <div className="flex flex-col gap-2 border-t border-line pt-4">
+      <div className="text-sm">
+        <span className="text-muted">Fabric now: </span>
+        {uses.length ? uses.map((u) => `${u.qty} × ${u.material} ${u.label}`).join(" + ") : <span className="text-muted">None</span>}
+      </div>
+      <ActionForm action={post(`/api/products/${productId}/fabric`)} resetOnSuccess className={controlRow}>
+        <Field label="Fabric piece">
+          <Select name="cutSizeId" required defaultValue="" className="w-72">
+            <option value="" disabled>
+              Pick a cut size…
+            </option>
+            {materials.map((m) => (
+              <optgroup key={m} label={m}>
+                {sizes
+                  .filter((s) => s.materialName === m)
+                  .map(({ size }) => (
+                    <option key={size.id} value={size.id}>
+                      {size.label}
+                      {size.productFamily ? ` · ${size.productFamily}` : ""}
+                      {size.active ? "" : " (off)"}
+                    </option>
+                  ))}
+              </optgroup>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Per product" hint="0 removes it">
+          <Input name="qty" type="number" step="1" min="0" inputMode="numeric" className="w-24" required />
+        </Field>
+        <SubmitButton variant="secondary">Set fabric</SubmitButton>
+      </ActionForm>
+    </div>
   );
 }
 

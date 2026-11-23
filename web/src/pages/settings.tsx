@@ -97,7 +97,7 @@ export function SettingsPage() {
                 onMaterial={(id) => setParams({ tab: "sizes", material: id }, { replace: true })}
               />
             )}
-            {tab === "products" && <ProductsCard products={products} steelItems={steelItems} canEdit={can("settings")} />}
+            {tab === "products" && <ProductsCard products={products} steelItems={steelItems} sizes={sizes} canEdit={can("settings")} />}
             {tab === "steel" && <SteelItemsCard items={steelItems} />}
             {tab === "boxes" && <SteelItemsCard items={steelItems} kind="box" />}
             {tab === "parts" && <SteelItemsCard items={steelItems} kind="part" />}

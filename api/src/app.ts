@@ -381,6 +381,16 @@ export function createApp(deps: AppDeps) {
       await ord.retryProblems(c.var.db);
       return ok(c, i.qty === 0 ? "Removed." : "Saved.");
     })
+    .post("/products/:id/fabric", need("settings"), async (c) => {
+      const i = await input(
+        c,
+        z.object({ cutSizeId: z.string().uuid("Pick a cut size."), qty: z.coerce.number().int("Whole numbers only.").min(0) }),
+      );
+      await svc.setProductFabric(c.var.db, { ...i, productId: param(c, "id") });
+      // Channel orders that were waiting for this product's recipe can be recorded now.
+      await ord.retryProblems(c.var.db);
+      return ok(c, i.qty === 0 ? "Removed." : "Saved.");
+    })
     .post("/catalog/load", need("settings"), async (c) => {
       const r = await loadCatalog(c.var.db);
       if (r.materials + r.sizes + r.products + r.components + r.suppliers + r.boxes + r.parts === 0) {
