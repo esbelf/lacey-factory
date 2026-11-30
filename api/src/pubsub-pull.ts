@@ -1,6 +1,7 @@
 // Local dev with real Gmail: pull notifications from a Pub/Sub subscription
 // instead of receiving pushes, so no public URL is needed. Credentials come
 // from GOOGLE_APPLICATION_CREDENTIALS (a service account key outside the repo).
+import * as Sentry from "@sentry/node";
 import { existsSync } from "node:fs";
 
 import { PubSub } from "@google-cloud/pubsub";
@@ -27,6 +28,7 @@ export function startPubSubPull() {
       await handleNotification(appDeps, decodePubSubData(message.data));
       message.ack();
     } catch (err) {
+      Sentry.captureException(err);
       console.error("Gmail notification failed; Pub/Sub will redeliver", err);
       message.nack();
     }

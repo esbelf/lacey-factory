@@ -6,6 +6,7 @@ config({ path: new URL("../../.env", import.meta.url), quiet: true });
 
 import { fileURLToPath } from "node:url";
 
+import * as Sentry from "@sentry/node";
 import { ScheduleAlreadyRunning, ScheduleOverlapPolicy } from "@temporalio/client";
 import { NativeConnection, Worker } from "@temporalio/worker";
 
@@ -15,6 +16,7 @@ import { getDb } from "./db";
 import { mailSource } from "./email/mail-source";
 import { type ShipStationSource, shipstationSource } from "./shipstation/source";
 import { type ShopifySource, shopifySource } from "./shopify/order-source";
+import { SentryActivityInterceptor } from "./sentry/temporal";
 import { getDocument, putDocument } from "./storage";
 import { createActivities } from "./temporal/activities";
 import { temporalClient, connectionOptions } from "./temporal/client";
@@ -97,6 +99,7 @@ async function ensureShopifyWebhooks(source: ShopifySource | null) {
     const added = await source.ensureWebhooks(webhookUrl);
     console.log(added.length ? `Subscribed Shopify webhooks: ${added.join(", ")}.` : "Shopify webhooks are in place.");
   } catch (err) {
+    Sentry.captureException(err);
     console.error("Couldn't register Shopify webhooks:", err instanceof Error ? err.message : err);
   }
 }
@@ -120,6 +123,7 @@ async function ensureShipStationWebhooks(source: ShipStationSource | null) {
       console.warn(`ShipStation ${e.event} already goes to ${e.url}, not ${webhookUrl}. Left as is (one URL per event).`);
     }
   } catch (err) {
+    Sentry.captureException(err);
     console.error("Couldn't register ShipStation webhooks:", err instanceof Error ? err.message : err);
   }
 }
@@ -144,6 +148,7 @@ async function main() {
     taskQueue: c.taskQueue,
     workflowsPath: fileURLToPath(new URL("./temporal/workflows/index.ts", import.meta.url)),
     activities,
+    interceptors: { activity: [(ctx) => ({ inbound: new SentryActivityInterceptor(ctx) })] },
   });
   await ensureRenewSchedule();
   await ensureAmazonSchedule();
@@ -154,7 +159,9 @@ async function main() {
   await worker.run();
 }
 
-main().catch((err) => {
+main().catch(async (err) => {
+  Sentry.captureException(err);
   console.error(err);
+  await Sentry.flush(2000);
   process.exit(1);
 });

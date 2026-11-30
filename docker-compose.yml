@@ -63,6 +63,9 @@ x-api-env: &api-env
   SHIPSTATION_WEBHOOK_URL: ${SHIPSTATION_WEBHOOK_URL:-}
   # Low-stock alerts; empty = only logged.
   SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+  # Sentry; empty = off.
+  SENTRY_DSN: ${SENTRY_DSN:-}
+  SENTRY_ENVIRONMENT: development
 
 services:
   db:
@@ -171,6 +174,7 @@ services:
       VITE_AUTH0_DOMAIN: ${VITE_AUTH0_DOMAIN:-}
       VITE_AUTH0_CLIENT_ID: ${VITE_AUTH0_CLIENT_ID:-}
       VITE_AUTH0_AUDIENCE: ${VITE_AUTH0_AUDIENCE:-}
+      VITE_SENTRY_DSN: ${VITE_SENTRY_DSN:-}
     ports:
       - "5173:5173"
     depends_on:

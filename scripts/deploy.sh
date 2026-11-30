@@ -20,6 +20,10 @@ if [[ -f "deploy/${ENV}.env" ]]; then set -a; source "deploy/${ENV}.env"; set +a
 export AWS_REGION VITE_AUTH0_DOMAIN VITE_AUTH0_CLIENT_ID VITE_AUTH0_AUDIENCE
 export VITE_DEV_AUTH=false
 SHA="$(git rev-parse --short=12 HEAD)"
+# Sentry: the release ties errors to this commit. Without VITE_SENTRY_DSN the web app sends
+# nothing; without SENTRY_AUTH_TOKEN source maps aren't uploaded.
+export SENTRY_RELEASE="$SHA" VITE_SENTRY_RELEASE="$SHA" VITE_SENTRY_ENVIRONMENT="$ENV"
+export VITE_SENTRY_DSN="${VITE_SENTRY_DSN:-}"
 
 if [[ "${SKIP_TESTS:-}" != "1" ]]; then npm test; fi
 npm run build
@@ -44,6 +48,7 @@ aws lambda wait function-updated --function-name "$LAMBDA_FUNCTION_NAME"
 echo "→ Worker: $ECR_REPOSITORY_URL:$SHA"
 aws ecr get-login-password | docker login --username AWS --password-stdin "${ECR_REPOSITORY_URL%%/*}"
 docker buildx build --platform linux/amd64 -f Dockerfile.worker \
+  --build-arg SENTRY_RELEASE="$SHA" \
   -t "$ECR_REPOSITORY_URL:$SHA" -t "$ECR_REPOSITORY_URL:latest" --push .
 aws ecs update-service --cluster "$ECS_CLUSTER" --service "$ECS_SERVICE" --force-new-deployment >/dev/null
 

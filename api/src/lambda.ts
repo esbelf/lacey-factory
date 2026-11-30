@@ -1,5 +1,8 @@
 // AWS Lambda entry point (Function URL behind CloudFront at /api/*).
 // Bundled by build.mjs into dist/lambda.mjs.
+import "./sentry/lambda";
+
+import * as Sentry from "@sentry/aws-serverless";
 import { handle, type LambdaContext, type LambdaEvent } from "hono/aws-lambda";
 
 import { createApp } from "./app";
@@ -17,10 +20,10 @@ await loadSecrets();
 
 const app = handle(createApp(appDeps));
 
-export const handler = async (event: LambdaEvent, context?: LambdaContext) => {
+export const handler = Sentry.wrapHandler(async (event: LambdaEvent, context?: LambdaContext) => {
   // The function URL is public; only CloudFront knows the header.
   if (!fromCloudFront(event.headers, originSecret)) {
     return { statusCode: 403, headers: { "content-type": "application/json" }, body: '{"error":"Forbidden"}' };
   }
   return app(event, context);
-};
+});

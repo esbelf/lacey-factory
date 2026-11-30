@@ -1,4 +1,5 @@
 import type { Permission } from "@lacey-factory/shared/permissions";
+import * as Sentry from "@sentry/react";
 import type { ReactNode } from "react";
 import { Navigate, Outlet, Route, Routes } from "react-router";
 
@@ -21,9 +22,12 @@ import { SummitPage } from "./pages/summit";
 import { ToSewPage } from "./pages/to-sew";
 import { UsersPage } from "./pages/users";
 
+// Names traces after the route (/orders/:id) instead of the URL.
+const SentryRoutes = Sentry.wrapReactRouterRouting(Routes);
+
 export function App() {
   return (
-    <Routes>
+    <SentryRoutes>
       <Route element={<Layout />}>
         <Route index element={<Navigate to="/rolls" replace />} />
         <Route path="rolls" element={<RollsPage />} />
@@ -41,7 +45,7 @@ export function App() {
         <Route path="users" element={<RequirePermission need="users"><UsersPage /></RequirePermission>} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
-    </Routes>
+    </SentryRoutes>
   );
 }
 

@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/node";
 import { mulMoney } from "@lacey-factory/shared/money";
 import { can, permissionsFor, type Permission } from "@lacey-factory/shared/permissions";
 import { type Context, Hono } from "hono";
@@ -144,6 +145,7 @@ export function createApp(deps: AppDeps) {
   app.onError((err, c) => {
     if (err instanceof UserError) return c.json({ error: err.message }, 400);
     if (err instanceof HTTPException) return c.json({ error: err.message }, err.status);
+    Sentry.captureException(err);
     console.error(err);
     return c.json({ error: "Something went wrong. Try again." }, 500);
   });
@@ -162,6 +164,7 @@ export function createApp(deps: AppDeps) {
       await mailbox.finishConnect(deps.getDb(), { state, code });
     } catch (err) {
       if (err instanceof UserError) return fail(err.message);
+      Sentry.captureException(err);
       console.error(err);
       return fail("Connecting failed. Try again.");
     }

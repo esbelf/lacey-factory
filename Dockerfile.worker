@@ -19,4 +19,7 @@ COPY shared shared
 COPY api api
 WORKDIR /app/api
 USER node
-CMD ["npx", "tsx", "src/worker.ts"]
+ARG SENTRY_RELEASE=""
+ENV SENTRY_SERVICE=worker SENTRY_RELEASE=$SENTRY_RELEASE
+# --import loads Sentry before the app, so it can instrument what the app imports.
+CMD ["npx", "tsx", "--import", "./src/sentry/node.ts", "src/worker.ts"]

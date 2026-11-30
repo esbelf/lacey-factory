@@ -1,6 +1,7 @@
 // Reads a supplier document (PDF or photo) with Claude and returns its line items.
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
+import * as Sentry from "@sentry/node";
 import { ApplicationFailure } from "@temporalio/activity";
 import { z } from "zod";
 
@@ -62,7 +63,7 @@ export class ClaudeDocumentReader implements DocumentReader {
         ? { type: "document", source: { type: "base64", media_type: "application/pdf", data } }
         : { type: "image", source: { type: "base64", media_type: mimeType as "image/jpeg" | "image/png", data } };
     try {
-      const res = await this.client.beta.messages.parse({
+      const res = await this.traced(() => this.client.beta.messages.parse({
         model: this.model,
         max_tokens: 16000,
         // If a safety classifier declines, the API re-runs the request on its recommended fallback model.
@@ -70,7 +71,7 @@ export class ClaudeDocumentReader implements DocumentReader {
         fallbacks: "default",
         output_config: { effort: "low", format: betaZodOutputFormat(DocumentExtraction) },
         messages: [{ role: "user", content: [source, { type: "text", text: `${PROMPT}\nSupplier: ${hint.supplierName}` }] }],
-      });
+      }));
       if (res.stop_reason === "refusal") {
         throw ApplicationFailure.nonRetryable("Claude declined to read this document", "ClaudeRefusal");
       }
@@ -92,5 +93,45 @@ export class ClaudeDocumentReader implements DocumentReader {
       }
       throw err;
     }
+  }
+
+  /**
+   * AI monitoring span: model, tokens and latency, never the document or the answer.
+   * Written by hand because Sentry's Anthropic integration stops at SDK 1.0.
+   */
+  private traced<T extends { model: string; stop_reason: string | null; usage: Anthropic.Beta.BetaUsage }>(
+    call: () => Promise<T>,
+  ): Promise<T> {
+    return Sentry.startSpan(
+      {
+        name: `chat ${this.model}`,
+        op: "gen_ai.chat",
+        attributes: {
+          "gen_ai.operation.name": "chat",
+          "gen_ai.operation.type": "ai_client",
+          "gen_ai.provider.name": "anthropic",
+          "gen_ai.system": "anthropic",
+          "gen_ai.request.model": this.model,
+        },
+      },
+      async (span) => {
+        const res = await call();
+        const { input_tokens, output_tokens, cache_read_input_tokens, cache_creation_input_tokens } = res.usage;
+        const cached = cache_read_input_tokens ?? 0;
+        const written = cache_creation_input_tokens ?? 0;
+        // Sentry counts cached tokens as part of the input; Anthropic reports them separately.
+        const input = input_tokens + cached + written;
+        span.setAttributes({
+          "gen_ai.response.model": res.model,
+          "gen_ai.response.finish_reasons": JSON.stringify([res.stop_reason]),
+          "gen_ai.usage.input_tokens": input,
+          "gen_ai.usage.input_tokens.cached": cached,
+          "gen_ai.usage.input_tokens.cache_write": written,
+          "gen_ai.usage.output_tokens": output_tokens,
+          "gen_ai.usage.total_tokens": input + output_tokens,
+        });
+        return res;
+      },
+    );
   }
 }
