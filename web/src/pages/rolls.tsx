@@ -39,8 +39,8 @@ export function RollsPage() {
                   className="flex min-h-20 items-center gap-3 px-4 py-3.5 active:bg-tint/60"
                 >
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="text-lg font-bold">{roll.appCode}</span>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="text-lg font-bold whitespace-nowrap">{roll.appCode}</span>
                       <StatusBadge status={status} />
                     </div>
                     <div className="mt-0.5 text-base leading-snug text-muted">{materialName}</div>

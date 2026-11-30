@@ -23,6 +23,7 @@ import { DEV_AUTH, DEV_EMAIL_KEY } from "../api";
 import { useLogout } from "../auth";
 import { useCan, useMe } from "../me";
 import { EmailStatus } from "./email-status";
+import { Logo } from "./logo";
 
 type NavItem = { href: string; label: string; icon: LucideIcon; need?: Permission };
 
@@ -87,7 +88,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen lg:pl-72">
-      <header className="sticky top-0 z-30 flex h-16 items-center gap-3 bg-brand px-3 text-white shadow-[0_1px_0_rgb(255_255_255/0.08)] lg:hidden">
+      <header className="sticky top-0 z-30 flex h-16 items-center gap-3 bg-brand px-3 text-white lg:hidden">
         <button
           ref={menuButton}
           type="button"
@@ -99,7 +100,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <Menu className="size-6" aria-hidden />
           Menu
         </button>
-        <Wordmark className="ml-auto pr-1" />
+        <HomeLogo className="ml-auto" size="h-13" />
       </header>
 
       {/* Scrim behind the drawer on small screens. */}
@@ -121,8 +122,8 @@ export function Shell({ children }: { children: ReactNode }) {
           open ? "translate-x-0 visible" : "invisible -translate-x-full",
         )}
       >
-        <div className="flex h-16 shrink-0 items-center justify-between px-5 lg:h-20">
-          <Wordmark />
+        <div className="flex h-28 shrink-0 items-center justify-between border-b border-white/15 px-5 lg:h-36 lg:justify-center">
+          <HomeLogo size="h-22 lg:h-28" />
           <button
             type="button"
             onClick={() => {
@@ -144,11 +145,10 @@ export function Shell({ children }: { children: ReactNode }) {
   );
 }
 
-function Wordmark({ className }: { className?: string }) {
+function HomeLogo({ className, size }: { className?: string; size: string }) {
   return (
-    <Link to="/rolls" className={clsx("flex flex-col leading-none", className)}>
-      <span className="text-[1.0625rem] font-bold tracking-tight">LakeMat</span>
-      <span className="mt-1 text-sm font-semibold text-accent">Factory</span>
+    <Link to="/rolls" className={className}>
+      <Logo className={size} />
     </Link>
   );
 }
@@ -156,7 +156,7 @@ function Wordmark({ className }: { className?: string }) {
 function NavLinks() {
   const can = useCan();
   return (
-    <nav className="flex-1 overflow-y-auto px-3 pb-4">
+    <nav className="flex-1 overflow-y-auto px-3 pt-2 pb-4">
       {GROUPS.map((g) => {
         const items = g.items.filter((i) => !i.need || can(i.need));
         if (items.length === 0) return null;
