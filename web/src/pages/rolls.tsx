@@ -1,4 +1,5 @@
 import { formatFeet } from "@lacey-factory/shared/feet";
+import { ChevronRight, Plus } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
 
 import { useApi } from "../api";
@@ -22,12 +23,38 @@ export function RollsPage() {
       <PageHeader
         title="Rolls"
         subtitle="Uncut rolls first. Tap a roll to record a cut."
-        action={<ButtonLink href="/rolls/new">+ Register roll</ButtonLink>}
+        action={<ButtonLink href="/rolls/new"><Plus className="size-5" strokeWidth={3} aria-hidden />Register roll</ButtonLink>}
       />
       <Card>
         {rolls.length === 0 ? (
           <Empty>No open rolls. Register one when it arrives.</Empty>
         ) : (
+          <>
+          {/* Phones: each roll is one big tappable row. */}
+          <ul className="-mx-4 -my-4 divide-y divide-line sm:hidden">
+            {rolls.map(({ roll, materialName, remainingFt, status }) => (
+              <li key={roll.id}>
+                <Link
+                  to={`/rolls/${roll.id}`}
+                  className="flex min-h-20 items-center gap-3 px-4 py-3.5 active:bg-tint/60"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="text-lg font-bold whitespace-nowrap">{roll.appCode}</span>
+                      <StatusBadge status={status} />
+                    </div>
+                    <div className="mt-0.5 text-base leading-snug text-muted">{materialName}</div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-xl font-bold tabular-nums">{formatFeet(remainingFt)}</div>
+                    <div className="text-sm text-muted">left</div>
+                  </div>
+                  <ChevronRight className="size-6 shrink-0 text-control" aria-hidden />
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden sm:block">
           <Table>
             <thead>
               <tr>
@@ -61,10 +88,12 @@ export function RollsPage() {
               ))}
             </tbody>
           </Table>
+          </div>
+          </>
         )}
         {closedCount > 0 && (
-          <p className="mt-3 text-sm">
-            <Link className="text-brand underline" to={show === "all" ? "/rolls" : "/rolls?show=all"}>
+          <p className="mt-4 border-t border-line pt-2 sm:border-0">
+            <Link className="inline-flex min-h-12 items-center font-semibold text-link underline underline-offset-4" to={show === "all" ? "/rolls" : "/rolls?show=all"}>
               {show === "all" ? "Hide closed rolls" : `Show ${closedCount} closed roll${closedCount === 1 ? "" : "s"}`}
             </Link>
           </p>

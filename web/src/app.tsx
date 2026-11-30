@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { Navigate, Outlet, Route, Routes } from "react-router";
 
 import { useApi } from "./api";
-import { Nav } from "./components/nav";
+import { Shell } from "./components/nav";
 import { Denied, Splash } from "./components/splash";
 import { useCan } from "./me";
 import { CustomerPage } from "./pages/customer";
@@ -52,12 +52,9 @@ function Layout() {
   if (error) return <Splash>{error.message}</Splash>;
   if (!me) return <Splash>Loading…</Splash>;
   return (
-    <>
-      <Nav />
-      <main className="mx-auto max-w-6xl px-4 py-6">
-        <Outlet />
-      </main>
-    </>
+    <Shell>
+      <Outlet />
+    </Shell>
   );
 }
 

@@ -97,14 +97,14 @@ export { PendingContext };
 export function FormMessage({ state }: { state: FormState }) {
   if (state.error) {
     return (
-      <p role="alert" className="mt-2 basis-full text-sm font-medium text-danger">
+      <p role="alert" className="mt-3 basis-full rounded-xl border-l-[6px] border-danger bg-danger/10 px-4 py-3 text-base font-semibold text-danger">
         {state.error}
       </p>
     );
   }
   if (state.ok) {
     return (
-      <p role="status" className="mt-2 basis-full text-sm font-medium text-success">
+      <p role="status" className="mt-3 basis-full rounded-xl border-l-[6px] border-success bg-success/10 px-4 py-3 text-base font-semibold text-success">
         {state.ok}
       </p>
     );
