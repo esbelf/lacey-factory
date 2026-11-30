@@ -42,35 +42,35 @@ export function ToSewPage() {
                   </div>
                 </div>
                 <div className="text-right">
-                  <div className="text-3xl font-semibold">{s.cut}</div>
+                  <div className="text-4xl font-bold tabular-nums">{s.cut}</div>
                   <div className="text-sm text-muted">waiting</div>
                 </div>
               </div>
 
-              <div className="flex flex-col gap-3">
-                <ActionForm action={post("/api/sewing")} resetOnSuccess className="flex flex-wrap items-end gap-2">
+              <div className="flex flex-col gap-4">
+                <ActionForm action={post("/api/sewing")} resetOnSuccess className="grid grid-cols-[5.5rem_1fr] items-end gap-2 sm:flex sm:flex-wrap">
                   <input type="hidden" name="cutSizeId" value={s.cutSizeId} />
                   <Field label="Qty">
-                    <Input name="qty" type="number" min="1" max={s.cut} inputMode="numeric" className="w-20" required />
+                    <Input name="qty" type="number" min="1" max={s.cut} inputMode="numeric" className="w-full sm:w-20" required />
                   </Field>
                   <Field label="Sewn on">
                     <Input name="date" type="date" defaultValue={today} required />
                   </Field>
-                  <SubmitButton>Sewn in-house</SubmitButton>
+                  <SubmitButton className="col-span-2">Sewn in-house</SubmitButton>
                 </ActionForm>
                 <ActionForm
                   action={post("/api/summit/shipments")}
                   resetOnSuccess
-                  className="flex flex-wrap items-end gap-2"
+                  className="grid grid-cols-[5.5rem_1fr] items-end gap-2 sm:flex sm:flex-wrap"
                 >
                   <input type="hidden" name="cutSizeId" value={s.cutSizeId} />
                   <Field label="Qty">
-                    <Input name="qty" type="number" min="1" max={s.cut} inputMode="numeric" className="w-20" required />
+                    <Input name="qty" type="number" min="1" max={s.cut} inputMode="numeric" className="w-full sm:w-20" required />
                   </Field>
                   <Field label="Sent on">
                     <Input name="date" type="date" defaultValue={today} required />
                   </Field>
-                  <SubmitButton variant="secondary">Send to Summit</SubmitButton>
+                  <SubmitButton variant="secondary" className="col-span-2">Send to Summit</SubmitButton>
                 </ActionForm>
               </div>
             </Card>

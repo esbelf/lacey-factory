@@ -21,7 +21,7 @@ export function EmailStatus() {
       <Link
         to="/inbox"
         title={`Reading supplier emails sent to ${data.email}`}
-        className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-white/90 hover:bg-white/10"
+        className="flex h-11 items-center gap-2 rounded-xl px-3 font-semibold text-white/90 hover:bg-white/10"
       >
         <span className="h-2 w-2 rounded-full bg-success" aria-hidden />
         Email connected
@@ -42,21 +42,21 @@ export function EmailStatus() {
   }
 
   return (
-    <span className="flex items-center gap-2">
+    <span className="flex flex-col gap-2">
       <button
         type="button"
         onClick={connect}
         disabled={busy}
         title={error ?? `Let the app read supplier emails sent to ${data.email}`}
         className={clsx(
-          "flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold disabled:opacity-60",
-          data.status === "needs_reauth" ? "bg-warn text-ink" : "bg-accent text-white hover:opacity-90",
+          "flex h-12 w-full items-center gap-2 rounded-xl px-4 font-bold disabled:opacity-60",
+          data.status === "needs_reauth" ? "bg-warn text-brand" : "bg-white/10 text-white ring-2 ring-accent ring-inset hover:bg-white/15",
         )}
       >
-        <span className={clsx("h-2 w-2 rounded-full", data.status === "needs_reauth" ? "bg-danger" : "bg-white/70")} aria-hidden />
+        <span className={clsx("h-2 w-2 rounded-full", data.status === "needs_reauth" ? "bg-danger" : "bg-accent")} aria-hidden />
         {busy ? "Opening Google…" : data.status === "needs_reauth" ? "Reconnect email" : "Connect Email"}
       </button>
-      {error && <span className="text-xs text-white">{error}</span>}
+      {error && <span className="text-sm text-white">{error}</span>}
     </span>
   );
 }

@@ -1,19 +1,29 @@
 @import "tailwindcss";
 @import "@fontsource-variable/inter";
 
-/* LakeMat brand: navy #0A1E3C, orange #F06E37, ink #233250. */
+/*
+ * LakeMat brand palette (from lacey-global-frontend/tailwind.config.ts), tuned
+ * for the factory floor: read at arm's length, in mixed light, often with
+ * gloves. Orange marks the one action to take (navy text on orange, 6.3:1);
+ * everything else stays navy and grey.
+ */
 :root {
-  --canvas: #eef1f5;
+  --canvas: #e8ecf0; /* off-white */
   --surface: #ffffff;
-  --ink: #233250;
-  --muted: #5b6a85;
-  --line: #d5dbe5;
-  --brand: #0a1e3c;
-  --brand-strong: #061226;
-  --accent: #f06e37;
+  --ink: #0a1e3c; /* main-blue: body text, 16:1 on white */
+  --muted: #46556e; /* grey-blue: 7.5:1 on white */
+  --line: #b4c3d7; /* light-blue-3: section edges and dividers */
+  --control: #8495ae; /* grey-light-blue: input outlines, 3.2:1 on white */
+  --brand: #0a1e3c; /* main-blue: sidebar, secondary buttons */
+  --brand-strong: #050f1e; /* night-blue */
+  --brand-soft: #233250; /* secondary-blue: hover/active on navy */
+  --accent: #f06e37; /* orange: primary action */
+  --accent-strong: #e05a22;
+  --link: #32506e; /* grey-blue-2 */
+  --tint: #d7e0ee; /* light-blue-5: selected / highlighted rows */
   --success: #17803d;
-  --warn: #e0a100;
-  --danger: #c0262d;
+  --warn: #f0eb82; /* brand yellow, used as a fill with navy text */
+  --danger: #b91c1c;
 }
 
 @theme inline {
@@ -22,16 +32,51 @@
   --color-ink: var(--ink);
   --color-muted: var(--muted);
   --color-line: var(--line);
+  --color-control: var(--control);
   --color-brand: var(--brand);
   --color-brand-strong: var(--brand-strong);
+  --color-brand-soft: var(--brand-soft);
   --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-link: var(--link);
+  --color-tint: var(--tint);
   --color-success: var(--success);
   --color-warn: var(--warn);
   --color-danger: var(--danger);
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
 }
 
+/* 17px root: every rem-based size grows a step, and inputs stay ≥16px so iOS doesn't zoom on focus. */
+html {
+  font-size: 106.25%;
+  -webkit-tap-highlight-color: transparent;
+}
+
 body {
   background: var(--canvas);
   color: var(--ink);
+  font-feature-settings: "cv11", "ss01";
+}
+
+/* Counts and lengths line up in columns. */
+td,
+input,
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* One clear focus ring everywhere: orange outside a navy edge reads on white and navy alike. */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 0.5rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }
