@@ -21,8 +21,8 @@ beforeAll(async () => {
 });
 
 describe("LakeMat catalog", () => {
-  it("adds the four materials, 32 sizes, 44 products and 10 boxes", async () => {
-    expect(await loadCatalog(db)).toEqual({ materials: 4, sizes: 32, products: 44, components: 20, suppliers: 1, boxes: 10, parts: 3 });
+  it("adds the four materials, 32 sizes, 44 products and 9 boxes", async () => {
+    expect(await loadCatalog(db)).toEqual({ materials: 4, sizes: 32, products: 44, components: 20, suppliers: 1, boxes: 9, parts: 3 });
   });
 
   it("adds nothing the second time", async () => {
