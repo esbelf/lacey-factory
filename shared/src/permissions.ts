@@ -21,7 +21,11 @@ const PERMISSIONS = {
   floor: ["admin", "regular", "factory"],
   /** Materials, cut sizes, loading the catalog. */
   settings: ["admin", "regular"],
+  /** Inventory page: stock on hand, adjustments and sales. */
+  inventory: ["admin", "regular"],
   "inventory:adjust": ["admin", "regular"],
+  /** Register a roll by hand. */
+  "rolls:register": ["admin", "regular"],
   /** Close out / reopen a roll. */
   "rolls:close": ["admin", "regular", "factory"],
   /** Undo cuts, sewing, shipments and receipts. */

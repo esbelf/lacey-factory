@@ -31,11 +31,11 @@ export function App() {
       <Route element={<Layout />}>
         <Route index element={<Navigate to="/rolls" replace />} />
         <Route path="rolls" element={<RollsPage />} />
-        <Route path="rolls/new" element={<NewRollPage />} />
+        <Route path="rolls/new" element={<RequirePermission need="rolls:register"><NewRollPage /></RequirePermission>} />
         <Route path="rolls/:id" element={<RollPage />} />
         <Route path="cut" element={<ToSewPage />} />
         <Route path="summit" element={<SummitPage />} />
-        <Route path="inventory" element={<InventoryPage />} />
+        <Route path="inventory" element={<RequirePermission need="inventory"><InventoryPage /></RequirePermission>} />
         <Route path="orders" element={<RequirePermission need="orders"><OrdersPage /></RequirePermission>} />
         <Route path="orders/:id" element={<RequirePermission need="orders"><OrderPage /></RequirePermission>} />
         <Route path="customers" element={<RequirePermission need="orders"><CustomersPage /></RequirePermission>} />

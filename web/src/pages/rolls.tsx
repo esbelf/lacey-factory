@@ -5,10 +5,12 @@ import { Link, useSearchParams } from "react-router";
 import { useApi } from "../api";
 import { Loading } from "../components/loading";
 import { ButtonLink, Card, Empty, formatDate, PageHeader, StatusBadge, Table } from "../components/ui";
+import { useCan } from "../me";
 import { useTitle } from "../title";
 
 export function RollsPage() {
   useTitle("Rolls");
+  const can = useCan();
   const [params] = useSearchParams();
   const show = params.get("show");
   const { data: all, error } = useApi("rolls");
@@ -22,12 +24,12 @@ export function RollsPage() {
     <>
       <PageHeader
         title="Rolls"
-        subtitle="Uncut rolls first. Tap a roll to record a cut."
-        action={<ButtonLink href="/rolls/new"><Plus className="size-5" strokeWidth={3} aria-hidden />Register roll</ButtonLink>}
+        subtitle="Oldest rolls first. Tap a roll to record a cut."
+        action={can("rolls:register") && <ButtonLink href="/rolls/new"><Plus className="size-5" strokeWidth={3} aria-hidden />Register roll</ButtonLink>}
       />
       <Card>
         {rolls.length === 0 ? (
-          <Empty>No open rolls. Register one when it arrives.</Empty>
+          <Empty>No open rolls.{can("rolls:register") && " Register one when it arrives."}</Empty>
         ) : (
           <>
           {/* Phones: each roll is one big tappable row. */}

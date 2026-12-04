@@ -25,7 +25,7 @@ export function UsersPage() {
     <>
       <PageHeader
         title="Users"
-        subtitle="People show up here after they first sign in, as factory workers. Promote someone to a regular worker to let them change Settings, adjust inventory, close rolls and undo entries."
+        subtitle="People show up here after they first sign in, as factory workers. Promote someone to a regular worker to let them register rolls, see Inventory, change Settings, adjust inventory, close rolls and undo entries."
       />
       <Card>
         {users.length === 0 ? (

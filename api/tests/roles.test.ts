@@ -58,22 +58,22 @@ describe("users and roles", () => {
     expect(admin.json.role).toBe("admin");
   });
 
-  it("lets factory workers do floor work and close out rolls, but not settings, undo or adjustments", async () => {
+  it("lets factory workers do floor work and close out rolls, but not register rolls, settings, undo or inventory", async () => {
     const mat = await call("eric@lakemat.com", "POST", "/api/materials", { name: "Fabric", requiresSewing: "on" });
     expect(mat.status).toBe(200);
     const [material] = (await call("eric@lakemat.com", "GET", "/api/materials")).json as unknown as { id: string }[];
 
     expect((await call("chris@lakemat.com", "POST", "/api/materials", { name: "Nope" })).status).toBe(403);
-    const roll = await call("chris@lakemat.com", "POST", "/api/rolls", {
-      materialId: material.id,
-      widthFt: "12.5",
-      lengthFt: "360",
-      receivedOn: "2026-11-01",
-    });
+    const newRoll = { materialId: material.id, widthFt: "12.5", lengthFt: "360", receivedOn: "2026-11-01" };
+    expect((await call("chris@lakemat.com", "POST", "/api/rolls", newRoll)).status).toBe(403);
+    const roll = await call("eric@lakemat.com", "POST", "/api/rolls", newRoll);
     expect(roll.status).toBe(200);
     expect((await call("chris@lakemat.com", "POST", `/api/rolls/${roll.json.id}/close`, { closedOn: "2026-11-02" })).status).toBe(200);
     expect((await call("chris@lakemat.com", "POST", `/api/rolls/${roll.json.id}/reopen`)).status).toBe(200);
     expect((await call("chris@lakemat.com", "GET", "/api/users")).status).toBe(403);
+    expect((await call("chris@lakemat.com", "GET", "/api/sales")).status).toBe(403);
+    expect((await call("chris@lakemat.com", "GET", "/api/adjustments")).status).toBe(403);
+    expect((await call("eric@lakemat.com", "GET", "/api/sales")).status).toBe(200);
   });
 
   it("lets the admin promote a factory worker to regular", async () => {

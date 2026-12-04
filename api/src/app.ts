@@ -275,12 +275,12 @@ export function createApp(deps: AppDeps) {
     })
     .get("/pipeline", async (c) => c.json(await q.pipelineBySize(c.var.db)))
     .get("/activity", async (c) => c.json(await q.recentActivity(c.var.db)))
-    .get("/adjustments", async (c) => c.json(await q.recentAdjustments(c.var.db)))
+    .get("/adjustments", need("inventory"), async (c) => c.json(await q.recentAdjustments(c.var.db)))
     .get("/steel", async (c) => {
       const [items, activity] = await Promise.all([steel.steelSummary(c.var.db), steel.steelActivity(c.var.db)]);
       return c.json({ items, ...activity });
     })
-    .get("/sales", async (c) => {
+    .get("/sales", need("inventory"), async (c) => {
       const rows = await salesSvc.listSales(c.var.db);
       const links = await ord.orderIdsForSales(c.var.db, rows.map((r) => r.sale.id));
       return c.json(rows.map((r) => ({ ...r, order: links.get(r.sale.id) ?? null })));
@@ -407,7 +407,7 @@ export function createApp(deps: AppDeps) {
     })
 
     // ── Rolls & cutting ──
-    .post("/rolls", need("floor"), async (c) => {
+    .post("/rolls", need("rolls:register"), async (c) => {
       const i = await input(
         c,
         z.object({
