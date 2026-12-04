@@ -23,7 +23,7 @@ const PERMISSIONS = {
   settings: ["admin", "regular"],
   "inventory:adjust": ["admin", "regular"],
   /** Close out / reopen a roll. */
-  "rolls:close": ["admin", "regular"],
+  "rolls:close": ["admin", "regular", "factory"],
   /** Undo cuts, sewing, shipments and receipts. */
   undo: ["admin", "regular"],
   /** User dashboard: see users and change their role. */

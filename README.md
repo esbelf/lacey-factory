@@ -33,8 +33,8 @@ Gmail (eric@) ─watch─> Pub/Sub ─push─> /api/webhooks/gmail ─signal─>
 ## Users and roles
 | | Factory worker | Regular worker | Admin |
 |---|:-:|:-:|:-:|
-| Register rolls, record cuts, mark sewn, Summit send/receive, view everything | ✓ | ✓ | ✓ |
-| Settings (materials, sizes, catalog, suppliers), adjust inventory, close/reopen rolls, undo | | ✓ | ✓ |
+| Register rolls, record cuts, mark sewn, Summit send/receive, close/reopen rolls, view everything | ✓ | ✓ | ✓ |
+| Settings (materials, sizes, catalog, suppliers), adjust inventory, undo | | ✓ | ✓ |
 | **Inbox**: review supplier invoices and register their rolls | | ✓ | ✓ |
 | **Orders** and **Customers**: Amazon and Shopify orders, customers, link SKUs to products, Sync now / Pull orders | | ✓ | ✓ |
 | **Users** dashboard (change roles), **Connect Email** | | | ✓ |
