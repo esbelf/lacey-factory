@@ -152,9 +152,7 @@ export const CATALOG_PARTS = ["Stakes", "Zip ties", "Clips"];
 /** Shipping boxes (from Eric, 2026-11-05). Outside size in inches. */
 export const CATALOG_BOXES: { name: string; lengthIn: number; widthIn: number; heightIn: number }[] = [
   { name: "LAKEMAT BOX", lengthIn: 58, widthIn: 14, heightIn: 8 },
-  { name: "MEDIUM LAKEMAT BOX", lengthIn: 59, widthIn: 18, heightIn: 6 },
   { name: "MUCKMAT BOX", lengthIn: 59, widthIn: 23, heightIn: 10 },
-  { name: "LARGE MUCKMAT BOX", lengthIn: 59, widthIn: 23, heightIn: 7 },
   { name: "BOATLIFT BOX", lengthIn: 59, widthIn: 23, heightIn: 6 },
   { name: "DOCKMAT BOX", lengthIn: 58, widthIn: 14, heightIn: 6 },
   { name: "XL KAYAK BOX", lengthIn: 59, widthIn: 14, heightIn: 6 },
@@ -192,9 +190,9 @@ export const CATALOG_PRODUCTS_WITHOUT_RECIPE: { name: string; productLine: strin
 export const CATALOG_SHIPPING: { product: string; sku: string; box: string; weightLb: number | null }[] = [
   { product: "LakeMat XL", sku: "LM 24", box: "LAKEMAT BOX", weightLb: 63 },
   { product: "LakeMat L", sku: "LM 19", box: "LAKEMAT BOX", weightLb: 55 },
-  { product: "LakeMat M", sku: "LM 14", box: "MEDIUM LAKEMAT BOX", weightLb: 44 },
+  { product: "LakeMat M", sku: "LM 14", box: "LAKEMAT BOX", weightLb: 44 },
   { product: "MuckMat XL", sku: "MM 24", box: "MUCKMAT BOX", weightLb: 70 },
-  { product: "MuckMat L", sku: "MM 19", box: "LARGE MUCKMAT BOX", weightLb: 66 },
+  { product: "MuckMat L", sku: "MM 19", box: "MUCKMAT BOX", weightLb: 66 },
   { product: "MuckMat M", sku: "MM 14", box: "BOATLIFT BOX", weightLb: 55 },
   { product: "Boatlift Mat Large", sku: "BL 14", box: "BOATLIFT BOX", weightLb: 69 },
   { product: "Boatlift Mat XL", sku: "BL 19", box: "BOATLIFT BOX", weightLb: 85 },
