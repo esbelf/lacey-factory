@@ -22,6 +22,7 @@ import * as steel from "./domain/steel";
 import { type AppUser, ensureUser, listUsers, setUserRole } from "./domain/users";
 import * as mailbox from "./email/account";
 import { type VerifyResult, verifyShipStationSignature } from "./shipstation/webhook";
+import { shopifyNumericId } from "./shopify/types";
 import { ORDER_TOPICS, parseOrderWebhook, verifyShopifyHmac } from "./shopify/webhook";
 import type { GmailNotification } from "./temporal/names";
 
@@ -563,7 +564,7 @@ export function createApp(deps: AppDeps) {
     .get("/orders/:id", need("orders"), async (c) => {
       const order = await ord.getOrder(c.var.db, param(c, "id"));
       if (!order) throw new HTTPException(404, { message: "Order not found." });
-      return c.json(order);
+      return c.json({ ...order, channelUrl: channelOrderUrl(order) });
     })
     .post("/orders/sync", need("orders"), async (c) => {
       const i = await input(
@@ -748,6 +749,20 @@ export async function handleNotification(deps: Pick<AppDeps, "getDb" | "notifyMa
 export function decodePubSubData(data: string | Buffer): GmailNotification {
   const text = Buffer.isBuffer(data) ? data.toString("utf8") : Buffer.from(data, "base64").toString("utf8");
   return JSON.parse(text) as GmailNotification;
+}
+
+/** The order in the channel's own admin: Seller Central or the Shopify admin. */
+export function channelOrderUrl(o: { source: string; externalId: string; marketplace: string | null }): string | null {
+  const id = encodeURIComponent(o.externalId);
+  if (o.source === "amazon") {
+    const host = o.marketplace === "CA" ? "sellercentral.amazon.ca" : "sellercentral.amazon.com";
+    return `https://${host}/orders-v3/order/${id}`;
+  }
+  if (o.source === "shopify") {
+    const store = shopifyConfig().shop.replace(/\.myshopify\.com$/, "");
+    return `https://admin.shopify.com/store/${store}/orders/${shopifyNumericId(o.externalId)}`;
+  }
+  return null;
 }
 
 export type AppType = ReturnType<typeof createApp>;

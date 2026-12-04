@@ -24,9 +24,16 @@ export function OrderPage() {
       <PageHeader
         title={`${channel} order ${number}`}
         subtitle={
-          <Link to="/orders" className="font-semibold text-brand">
-            ← All orders
-          </Link>
+          <span className="flex flex-wrap gap-x-6 gap-y-2">
+            <Link to="/orders" className="font-semibold text-brand">
+              ← All orders
+            </Link>
+            {o.channelUrl && (
+              <a href={o.channelUrl} target="_blank" rel="noreferrer" className="font-semibold text-brand">
+                Open in {isAmazon ? "Seller Central" : "Shopify"} ↗
+              </a>
+            )}
+          </span>
         }
       />
       <div className="flex flex-col gap-4">
