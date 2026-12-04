@@ -15,7 +15,7 @@ Gmail (eric@) ─watch─> Pub/Sub ─push─> /api/webhooks/gmail ─signal─>
 ```
 
 ## How it works
-- **Rolls** (`/rolls`): register a roll (supplier roll # + auto code `R-0001`). Record cuts in as many sessions as you like; each size has a **fixed cut length** (Settings), and the app rejects a cut that needs more than what's left. Close out a roll with the measured leftover to see cutting drift.
+- **Rolls** (`/rolls`): open rolls, oldest received first. Regular workers register a roll (supplier roll # + auto code `R-0001`). Record cuts in as many sessions as you like; each size has a **fixed cut length** (Settings), and the app rejects a cut that needs more than what's left. Close out a roll with the measured leftover to see cutting drift.
 - **To sew** (`/cut`): cut pieces by material + size. Mark sewn in-house (→ inventory) or send to Summit. Oldest pieces go first.
 - **Summit** (`/summit`): "received 25 × 12x24" → the 25 oldest sent pieces move to inventory (FIFO).
 - **Inventory** (`/inventory`): on hand per sewn material + size (LakeMat and MuckMat share the same sewn piece). Adjustments for opening balance / counts.
@@ -33,8 +33,10 @@ Gmail (eric@) ─watch─> Pub/Sub ─push─> /api/webhooks/gmail ─signal─>
 ## Users and roles
 | | Factory worker | Regular worker | Admin |
 |---|:-:|:-:|:-:|
-| Register rolls, record cuts, mark sewn, Summit send/receive, close/reopen rolls, view everything | ✓ | ✓ | ✓ |
-| Settings (materials, sizes, catalog, suppliers), adjust inventory, undo | | ✓ | ✓ |
+| Record cuts, mark sewn, Summit send/receive, close/reopen rolls | ✓ | ✓ | ✓ |
+| Register rolls by hand | | ✓ | ✓ |
+| **Inventory** page (on hand, steel and boxes, sales), adjust inventory | | ✓ | ✓ |
+| Settings (materials, sizes, catalog, suppliers), undo | | ✓ | ✓ |
 | **Inbox**: review supplier invoices and register their rolls | | ✓ | ✓ |
 | **Orders** and **Customers**: Amazon and Shopify orders, customers, link SKUs to products, Sync now / Pull orders | | ✓ | ✓ |
 | **Users** dashboard (change roles), **Connect Email** | | | ✓ |

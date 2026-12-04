@@ -52,16 +52,16 @@ export async function listRolls(db: DB) {
     .innerJoin(materials, eq(rolls.materialId, materials.id))
     .leftJoin(pieces, eq(pieces.rollId, rolls.id))
     .groupBy(rolls.id, materials.name)
-    .orderBy(desc(rolls.receivedOn), desc(rolls.seq));
+    .orderBy(asc(rolls.receivedOn), asc(rolls.seq));
 
-  const order: Record<RollStatus, number> = { uncut: 0, partially_cut: 1, closed: 2 };
+  // Oldest first so the floor uses rolls in the order they arrived; closed rolls go last.
   return rows
     .map((r) => ({
       ...r,
       status: rollStatus(r.pieceCount, r.roll.closedOn),
       remainingFt: subtractFeet(r.roll.lengthFt, r.usedFt),
     }))
-    .sort((a, b) => order[a.status] - order[b.status]);
+    .sort((a, b) => Number(a.status === "closed") - Number(b.status === "closed"));
 }
 
 export async function getRoll(db: DB, id: string) {
