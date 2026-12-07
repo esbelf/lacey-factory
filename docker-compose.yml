@@ -61,8 +61,10 @@ x-api-env: &api-env
   SHIPSTATION_MODE: ${SHIPSTATION_MODE:-off}
   SHIPSTATION_API_KEY: ${SHIPSTATION_API_KEY:-}
   SHIPSTATION_WEBHOOK_URL: ${SHIPSTATION_WEBHOOK_URL:-}
-  # Low-stock alerts; empty = only logged.
+  # Low-stock alerts and the label report; empty = only logged.
   SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+  # Weekday 4am Eastern label report (on | off); trigger it from the Temporal UI.
+  LABEL_REPORT: ${LABEL_REPORT:-off}
   # Sentry; empty = off.
   SENTRY_DSN: ${SENTRY_DSN:-}
   SENTRY_ENVIRONMENT: development

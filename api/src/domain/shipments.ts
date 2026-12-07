@@ -63,27 +63,96 @@ export async function findOrderFor(db: DB | Tx, k: MatchKeys): Promise<string | 
   return rows.length === 1 ? rows[0].id : null;
 }
 
+/** Where a label's package is, from carrier tracking. */
+export type TrackingStatus =
+  | "unknown"
+  | "not_yet_in_system"
+  | "accepted"
+  | "in_transit"
+  | "exception"
+  | "delivery_attempt"
+  | "delivered"
+  | "error";
+
+const TRACKING_CODES: Record<string, TrackingStatus> = {
+  UN: "unknown",
+  NY: "not_yet_in_system",
+  AC: "accepted",
+  IT: "in_transit",
+  EX: "exception",
+  AT: "delivery_attempt",
+  DE: "delivered",
+  SP: "delivered", // delivered to a collection point
+};
+const LABEL_TRACKING: Record<string, TrackingStatus> = {
+  unknown: "unknown",
+  in_transit: "in_transit",
+  error: "error",
+  delivered: "delivered",
+};
+
+/** A tracking status_code (IT, DE…) as our status; null when there's none. */
+export const trackingFromCode = (code: string | null | undefined): TrackingStatus | null =>
+  code ? (TRACKING_CODES[code.trim().toUpperCase()] ?? null) : null;
+/** A label's own tracking_status (unknown, in_transit, error, delivered) as our status. */
+export const trackingFromLabel = (s: string | null | undefined): TrackingStatus | null =>
+  s ? (LABEL_TRACKING[s.trim().toLowerCase()] ?? null) : null;
+
+/** The carrier has scanned the package, so it left the factory. */
+export const CARRIER_HAS_IT: TrackingStatus[] = ["accepted", "in_transit", "exception", "delivery_attempt", "delivered"];
+
+/**
+ * SQL for a new tracking status: "unknown" never replaces something we know, and
+ * nothing replaces "delivered" (tracking events can arrive out of order).
+ */
+const nextTracking = (status: TrackingStatus) =>
+  status === "unknown"
+    ? sql`coalesce(${shipments.trackingStatus}, ${status})`
+    : sql`case when ${shipments.trackingStatus} = 'delivered' then ${shipments.trackingStatus} else ${status} end`;
+
 /**
  * Save a label (insert or update by label id) and link it to its order. A label
  * already linked keeps its order; `shippedAt` is only ever filled in, never cleared.
  */
 export async function upsertShipment(db: DB, v: ShipmentValues): Promise<{ id: string; orderId: string | null }> {
   const orderId = await findOrderFor(db, matchKeys(v.orderSourceCode, v.externalOrderId, v.shipmentNumber));
-  const { shippedAt, ...rest } = v;
+  const { shippedAt, trackingStatus, trackingUpdatedAt, ...rest } = v;
+  const tracking = trackingFromLabel(trackingStatus);
   const [row] = await db
     .insert(shipments)
-    .values({ ...v, orderId })
+    .values({ ...v, trackingStatus: tracking, trackingUpdatedAt: tracking ? (trackingUpdatedAt ?? new Date()) : null, orderId })
     .onConflictDoUpdate({
       target: shipments.labelId,
       set: {
         ...rest,
         orderId: sql`coalesce(${shipments.orderId}, ${orderId})`,
         shippedAt: shippedAt ? sql`coalesce(${shipments.shippedAt}, ${shippedAt.toISOString()}::timestamptz)` : sql`${shipments.shippedAt}`,
+        ...(tracking ? { trackingStatus: nextTracking(tracking), trackingUpdatedAt: trackingUpdatedAt ?? new Date() } : {}),
         syncedAt: new Date(),
       },
     })
     .returning({ id: shipments.id, orderId: shipments.orderId });
   return row;
+}
+
+/** Save a tracking update for every label with this tracking number. Returns how many labels it touched. */
+export async function setTrackingByNumber(db: DB, trackingNumber: string, status: TrackingStatus, at = new Date()): Promise<number> {
+  const rows = await db
+    .update(shipments)
+    .set({ trackingStatus: nextTracking(status), trackingUpdatedAt: at })
+    .where(eq(shipments.trackingNumber, trackingNumber))
+    .returning({ id: shipments.id });
+  return rows.length;
+}
+
+/** Save a tracking update for one label (ShipStation label id). */
+export async function setTrackingByLabel(db: DB, labelId: string, status: TrackingStatus, at = new Date()): Promise<number> {
+  const rows = await db
+    .update(shipments)
+    .set({ trackingStatus: nextTracking(status), trackingUpdatedAt: at })
+    .where(eq(shipments.labelId, labelId))
+    .returning({ id: shipments.id });
+  return rows.length;
 }
 
 /** Mark every label of a ShipStation shipment as shipped (first time only). */

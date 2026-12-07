@@ -13,7 +13,7 @@ docker compose up --build            # everything locally: db, temporal (UI :823
 docker compose exec api npm run simulate -- hanes   # fake supplier email (GMAIL_MODE=fake)
 docker compose exec api npm run simulate:amazon -- us   # fake Amazon order + sync (AMAZON_MODE=fake); ca, pending, cancel, unknown-sku…
 docker compose exec api npm run simulate:shopify -- mi  # fake Shopify order + signed webhook (SHOPIFY_MODE=fake); repeat, guest, on, bc, pending, pay, refund…
-docker compose exec api npm run simulate:shipstation -- latest  # fake label for the newest order + webhook (SHIPSTATION_MODE=fake); split, shipped, void, unknown
+docker compose exec api npm run simulate:shipstation -- latest  # fake label for the newest order + webhook (SHIPSTATION_MODE=fake); split, shipped, void, track IT, unknown
 npm run read-document -w api -- <file.pdf> "Supplier"   # what Claude reads from a document (one API call, needs ANTHROPIC_API_KEY)
 
 npm test                             # API tests (vitest, real Postgres via in-process PGlite)
@@ -85,7 +85,13 @@ npm workspaces:
 
 **Low-stock alerts** (`api/src/domain/stock-alerts.ts`, `src/slack.ts`).
 - Poles, boxes and parts have an optional `steel_items.reorder_level`. The `stock-alerts` schedule (every 15 min, created by the worker) runs `checkStockLevels`: the first time on hand is at or below the level it posts to Slack and sets `low_alerted_at`; each Monday from 8am Michigan it posts one reminder listing every still-low item (`low_reminded_on` keeps it to once a week); once back above the level it posts "back in stock" and clears both. State is saved only after Slack accepts the message.
-- Slack is an Incoming Webhook in `SLACK_WEBHOOK_URL` (worker only, in the app secret); unset, messages are just logged.
+- Slack is an Incoming Webhook in `SLACK_WEBHOOK_URL` (worker only, in the app secret, posts to #lacey-website); unset, messages are just logged.
+
+**Label report** (`api/src/domain/order-report.ts`, `temporal/workflows/label-report.ts`).
+- The `label-report` schedule (4am `America/New_York`, Monday–Friday; created only when `LABEL_REPORT=on`, which only production sets, and deleted otherwise) re-checks tracking (`GET /v2/labels/{id}/track`) for labels the carrier hasn't scanned, then posts one Slack message.
+- Part 1: paid Amazon (not FBA) and Shopify orders from the last 30 days with no printed ShipStation label (non-voided, not `error`), as units per product (qty × `channel_skus.qty_per_unit`), unmapped SKUs listed separately, plus order counts per channel. The channel's own shipped/fulfilled status is ignored: only the ShipStation label counts.
+- Part 2: orders with a completed label printed 24h–7d ago (`shipments.label_created_at`) whose `tracking_status` isn't accepted/in transit/exception/delivery attempt/delivered: a label printed but the package never handed to the carrier.
+- `shipments.tracking_status` comes from the `track`/`track_event_v2` webhooks (by tracking number), the label's own `tracking_status`, and the morning check. "unknown" never replaces a known status and nothing replaces "delivered".
 
 **Amazon orders** (`api/src/amazon/`, `api/src/domain/orders.ts`, `temporal/workflows/amazon-sync.ts`).
 - `amazonSyncWorkflow` runs on the `amazon-order-sync` schedule (every `AMAZON_SYNC_EVERY`, created/updated/removed by the worker per `AMAZON_MODE`) or from "Sync now" (workflow id `amazon-sync-now`). Steps: `amazonSyncBegin` (cursor − 5 min overlap, never later than now − 2 min, as SP-API requires) → `amazonSyncPage` per NextToken page (fetches items only for orders whose `LastUpdateDate` changed; `saveOrder` + `applyOrder`) → `amazonSyncEnd` (retries waiting lines, moves `channel_sync.cursor`). Failures land in `channel_sync.last_error` for the Orders page.
@@ -101,7 +107,7 @@ npm workspaces:
 
 **ShipStation shipments** (`api/src/shipstation/`, `api/src/domain/shipments.ts`, `temporal/workflows/shipstation-*.ts`).
 - ShipStation API V2 (`API-Key` header, `SHIPSTATION_API_KEY`, worker only). `POST /api/webhooks/shipstation` checks the RSA-SHA256 signature (`x-shipengine-rsa-sha256-*` headers over `${timestamp}.${rawBody}`, keys from the JWKS at `SHIPSTATION_JWKS_URL`, 5-minute window; `src/shipstation/webhook.ts`), records `channel_sync.last_event_at`, and starts `shipstationEventWorkflow` (id = hash of the body, REJECT_DUPLICATE). The body only says what changed: `ingestEvent` reads `data.label_id` / `data.shipment_id` / `resource_url` (only on api.shipstation.com) and fetches the labels and their shipment. The first delivery of each event type is logged in full, since ShipStation doesn't document the v2 bodies.
-- The worker's `ensureShipStationWebhooks` subscribes `SHIPSTATION_WEBHOOK_URL` to `label_created_v2` and `fulfillment_shipped_v2` (live mode). ShipStation allows **one URL per event per account**, so an event already pointing elsewhere is left alone and logged: only one environment receives them.
+- The worker's `ensureShipStationWebhooks` subscribes `SHIPSTATION_WEBHOOK_URL` to `label_created_v2`, `fulfillment_shipped_v2`, `track` and `track_event_v2` (live mode; the tracking bodies aren't documented, so `ingestTracking` reads `tracking_number`/`status_code`/`label_id` wherever they are). ShipStation allows **one URL per event per account**, so an event already pointing elsewhere is left alone and logged: only one environment receives them.
 - One `shipments` row per label (unique `label_id`), linked by `matchKeys`/`findOrderFor`: Amazon by order number (`external_order_id`), Shopify by numeric id → our gid, else `shipment_number` ↔ `order_name` with or without `#`. No match, or more than one, leaves `order_id` null; `saveOrder` calls `linkWaitingShipments`, and re-checks call `rematchShipments`.
 - An order's shipping cost and ship date are derived (`shippingForOrders`): the sum of `cost` (label + insurance) of `completed`, non-voided labels. `getOrder` also returns `cogs` (its sales' steel + box + parts + fabric + sewing); the order page shows margin = total − tax − COGS − labels (same currency only, before channel fees).
 - Voids send no webhook, and missed deliveries aren't retried for long, so **Re-check shipments** (`shipstationPullWorkflow`, id `shipstation-pull-now`, no schedule) pages `GET /v2/labels` since a date or the last re-check, re-reads voided labels from the last 30 days and relinks waiting labels.
