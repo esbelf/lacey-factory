@@ -1,7 +1,8 @@
 import { todayInMichigan } from "@lacey-factory/shared/feet";
 import { formatMoney, sumMoney } from "@lacey-factory/shared/money";
 import clsx from "clsx";
-import { Link } from "react-router";
+import type { ReactNode } from "react";
+import { Link, useNavigate } from "react-router";
 
 import { post, type Product, type SaleRow, type SteelData, useApi } from "../api";
 import { ActionForm, SubmitButton } from "../components/action-form";
@@ -48,7 +49,7 @@ export function InventoryPage() {
     <>
       <PageHeader
         title="Inventory"
-        subtitle="Sewn fabric, steel and shipping boxes on hand. Each sale takes out the fabric, steel and box its product uses."
+        subtitle="Sewn fabric, steel and shipping boxes on hand. Each sale takes out the fabric, steel and box its product uses. Tap an item to see its history."
       />
 
       <Card title="Fabric">
@@ -68,14 +69,18 @@ export function InventoryPage() {
             </thead>
             <tbody>
               {rows.map((s) => (
-                <tr key={s.cutSizeId}>
+                <ClickRow key={s.cutSizeId} to={`/inventory/fabric/${s.cutSizeId}`}>
                   <td>{s.materialName}</td>
-                  <td className="font-semibold">{s.label}</td>
+                  <td className="font-semibold">
+                    <Link to={`/inventory/fabric/${s.cutSizeId}`} className="text-brand underline decoration-control underline-offset-4">
+                      {s.label}
+                    </Link>
+                  </td>
                   <td className="text-muted">{s.productFamily ?? "—"}</td>
                   <td className="text-right">{s.requiresSewing ? s.cut : "—"}</td>
                   <td className="text-right">{s.requiresSewing ? s.atSummit : "—"}</td>
                   <td className={clsx("text-right text-xl font-semibold", negative(s.onHand))}>{s.onHand}</td>
-                </tr>
+                </ClickRow>
               ))}
               <tr className="font-semibold">
                 <td colSpan={3}>Total</td>
@@ -170,6 +175,16 @@ export function InventoryPage() {
   );
 }
 
+/** A table row that opens the item's history anywhere you tap it (the name is the real link). */
+function ClickRow({ to, children }: { to: string; children: ReactNode }) {
+  const navigate = useNavigate();
+  return (
+    <tr className="cursor-pointer hover:bg-tint/40" onClick={(e) => !(e.target as HTMLElement).closest("a") && navigate(to)}>
+      {children}
+    </tr>
+  );
+}
+
 type StockItem = SteelData["items"][number];
 
 const STOCK_COPY = {
@@ -200,8 +215,12 @@ function StockTable({ items, kind }: { items: StockItem[]; kind: StockItem["kind
           </thead>
           <tbody>
             {shown.map((i) => (
-              <tr key={i.id}>
-                <td className="font-semibold">{i.name}</td>
+              <ClickRow key={i.id} to={`/inventory/steel/${i.id}`}>
+                <td className="font-semibold">
+                  <Link to={`/inventory/steel/${i.id}`} className="text-brand underline decoration-control underline-offset-4">
+                    {i.name}
+                  </Link>
+                </td>
                 {box && <td className="text-muted">{boxSize(i)}</td>}
                 <td className="text-right text-muted">{formatMoney(i.latestCost)}</td>
                 <td className="text-right">{formatMoney(i.value)}</td>
@@ -212,7 +231,7 @@ function StockTable({ items, kind }: { items: StockItem[]; kind: StockItem["kind
                   )}
                   {i.onHand}
                 </td>
-              </tr>
+              </ClickRow>
             ))}
             <tr className="font-semibold">
               <td colSpan={box ? 3 : 2}>Total</td>

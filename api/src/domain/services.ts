@@ -1,7 +1,7 @@
 // All writes for the production flow. Every function takes the database and
 // the email of the person doing it, and runs in one transaction with row locks
 // so two people working at once can't double-cut a roll or double-sew a piece.
-import { and, asc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import {
   cutSessions,
@@ -19,6 +19,7 @@ import {
 import type { DB, Tx } from "../db/types";
 import { formatFeet, splitFeet, subtractFeet, sumFeet } from "@lacey-factory/shared/feet";
 
+import { resettleSales, settleFabricShortages, unsellPieces } from "./cogs";
 import { UserError } from "./errors";
 
 export type Line = { cutSizeId: string; qty: number };
@@ -42,16 +43,6 @@ function assertPiecesPerCut(n: number | undefined) {
   if (n !== undefined && (!Number.isInteger(n) || n < 1)) {
     throw new UserError("Pieces per cut must be a whole number of 1 or more.");
   }
-}
-
-/** Undoing sewing or a receipt would pull sold pieces back; the sale has to be undone first. */
-async function refuseIfSold(tx: Tx, where: SQL) {
-  const [sold] = await tx
-    .select({ id: pieces.id })
-    .from(pieces)
-    .where(and(where, eq(pieces.status, "sold")))
-    .limit(1);
-  if (sold) throw new UserError("Some of these pieces were sold. Undo that sale first.");
 }
 
 // ───────────────────────── Settings ─────────────────────────
@@ -147,6 +138,7 @@ export async function updateCutSize(
         .update(pieces)
         .set({ status: "in_stock", sewnBy: "not_sewn" })
         .where(and(eq(pieces.cutSizeId, id), eq(pieces.status, "cut"), isNull(pieces.voidedAt)));
+      await settleFabricShortages(tx, [id]);
     }
   });
 }
@@ -288,6 +280,10 @@ export async function recordCut(
       }));
     });
     await tx.insert(pieces).values(rows);
+    await settleFabricShortages(
+      tx,
+      input.lines.filter((l) => !sizeById.get(l.cutSizeId)!.requiresSewing).map((l) => l.cutSizeId),
+    );
     return { session, remainingAfter: subtractFeet(remaining, needed) };
   });
 }
@@ -400,6 +396,7 @@ export async function markSewnInHouse(db: DB, actor: string, input: { sewnOn: st
       .update(pieces)
       .set({ status: "in_stock", sewnBy: "in_house", sewnOn: input.sewnOn, sewBatchId: batch.id })
       .where(inArray(pieces.id, taken.map((p) => p.id)));
+    await settleFabricShortages(tx, input.lines.map((l) => l.cutSizeId));
     return batch;
   });
 }
@@ -408,12 +405,14 @@ export async function voidSewBatch(db: DB, actor: string, batchId: string) {
   await db.transaction(async (tx) => {
     const [batch] = await tx.select().from(sewBatches).where(eq(sewBatches.id, batchId)).for("update");
     if (!batch || batch.voidedAt) throw new UserError("That sewing entry was already undone.");
-    await refuseIfSold(tx, eq(pieces.sewBatchId, batchId));
+    // Pieces already sold go back to "cut"; their sales are short of them again.
+    const released = await unsellPieces(tx, actor, eq(pieces.sewBatchId, batchId));
     await tx.update(sewBatches).set({ voidedAt: now(), voidedBy: actor }).where(eq(sewBatches.id, batchId));
     await tx
       .update(pieces)
       .set({ status: "cut", sewnBy: null, sewnOn: null, sewBatchId: null })
       .where(eq(pieces.sewBatchId, batchId));
+    await resettleSales(tx, released);
   });
 }
 
@@ -486,6 +485,7 @@ export async function receiveFromSummit(
       .update(pieces)
       .set({ status: "in_stock", sewnBy: "summit", sewnOn: input.receivedOn, summitReceiptId: receipt.id })
       .where(inArray(pieces.id, taken.map((p) => p.id)));
+    await settleFabricShortages(tx, [input.cutSizeId]);
     return receipt;
   });
 }
@@ -498,7 +498,7 @@ export async function voidSummitReceipt(db: DB, actor: string, receiptId: string
       .where(eq(summitReceipts.id, receiptId))
       .for("update");
     if (!receipt || receipt.voidedAt) throw new UserError("That receipt was already undone.");
-    await refuseIfSold(tx, eq(pieces.summitReceiptId, receiptId));
+    const released = await unsellPieces(tx, actor, eq(pieces.summitReceiptId, receiptId));
     await tx
       .update(summitReceipts)
       .set({ voidedAt: now(), voidedBy: actor })
@@ -507,6 +507,7 @@ export async function voidSummitReceipt(db: DB, actor: string, receiptId: string
       .update(pieces)
       .set({ status: "at_summit", sewnBy: null, sewnOn: null, summitReceiptId: null })
       .where(eq(pieces.summitReceiptId, receiptId));
+    await resettleSales(tx, released);
   });
 }
 

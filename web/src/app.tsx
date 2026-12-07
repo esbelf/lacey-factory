@@ -18,6 +18,7 @@ import { OrdersPage } from "./pages/orders";
 import { RollPage } from "./pages/roll";
 import { RollsPage } from "./pages/rolls";
 import { SettingsPage } from "./pages/settings";
+import { FabricHistoryPage, SteelHistoryPage } from "./pages/stock-history";
 import { SummitPage } from "./pages/summit";
 import { ToSewPage } from "./pages/to-sew";
 import { UsersPage } from "./pages/users";
@@ -36,6 +37,8 @@ export function App() {
         <Route path="cut" element={<ToSewPage />} />
         <Route path="summit" element={<SummitPage />} />
         <Route path="inventory" element={<RequirePermission need="inventory"><InventoryPage /></RequirePermission>} />
+        <Route path="inventory/steel/:id" element={<RequirePermission need="inventory"><SteelHistoryPage /></RequirePermission>} />
+        <Route path="inventory/fabric/:id" element={<RequirePermission need="inventory"><FabricHistoryPage /></RequirePermission>} />
         <Route path="orders" element={<RequirePermission need="orders"><OrdersPage /></RequirePermission>} />
         <Route path="orders/:id" element={<RequirePermission need="orders"><OrderPage /></RequirePermission>} />
         <Route path="customers" element={<RequirePermission need="orders"><CustomersPage /></RequirePermission>} />

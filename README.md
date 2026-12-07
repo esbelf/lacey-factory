@@ -88,6 +88,18 @@ Checks (run on the host after `npm install`): `npm test` (API tests on in-proces
 ## Schema changes
 Edit `api/src/db/schema.ts` → `npm run db:generate -w api` → commit the new file in `api/drizzle/`. Docker compose applies migrations when the API starts; staging and production get them from the deploy (below).
 
+## Data fixes
+**Sales still short of fabric** (`api/scripts/settle-fabric-shortages.ts`). New stock fills short sales automatically, but sales that ran short before that existed can still hold their estimated fabric and sewing cost while pieces of that size sit in stock. This gives those pieces to the short sales (oldest sale first) and re-costs them, so their orders' COGS is right.
+
+```bash
+docker compose exec api npm run settle-fabric                 # local: dry run, lists each sale and its cost before → after
+docker compose exec api npm run settle-fabric -- --apply      # saves it
+DATABASE_URL=<neon url> npm run settle-fabric -w api          # staging/production (from the host): dry run
+DATABASE_URL=<neon url> npm run settle-fabric -w api -- --apply
+```
+
+It runs in one transaction and is safe to run again; run it only once the code that fills shortages is deployed to that environment.
+
 ## Production setup (one time)
 1. **Neon**: one project per environment (`lacey-factory-staging`, `lacey-factory-production`), created by Terraform in `../terraform-lacey-factory` (`neon.tf`), which also writes the pooled connection string into the app secret as `DATABASE_URL`. The deploy runs the migrations.
 2. **Auth0**: one tenant per environment (staging and production), configured by Terraform in `../terraform-lacey-factory` (`auth0.tf`): the API `https://factory.lakemat.com/api`, the SPA, Google and `crew` (email + password, no sign-ups) connections, and the post-login action `auth0/post-login-action.js` there, which allows only `@lakemat.com` or `ALLOWED_EMAILS` and puts email/name into the access token for the API. Creating each tenant and its "Terraform" M2M app is a one-time step in its README. Crew accounts are created by hand (Users → Create user, connection `crew`). Local dev signs in against the staging tenant.

@@ -81,6 +81,8 @@ export type OrdersStatus = Data<typeof client.orders.status.$get>;
 export type ChannelSkuRow = Data<(typeof client)["channel-skus"]["$get"]>[number];
 export type CustomerRow = Data<typeof client.customers.$get>[number];
 export type CustomerDetail = Data<(typeof client.customers)[":id"]["$get"]>;
+export type SteelHistory = Data<(typeof client.inventory.steel)[":id"]["history"]["$get"]>;
+export type FabricHistory = Data<(typeof client.inventory.fabric)[":id"]["history"]["$get"]>;
 
 /** Short-lived link to view a stored supplier document. */
 export async function documentFileUrl(id: string): Promise<string> {
@@ -144,6 +146,23 @@ export function useCustomer(id: string) {
   return useQuery<CustomerDetail, ApiError>({
     queryKey: ["customer", id],
     queryFn: async () => unwrap<CustomerDetail>(await client.customers[":id"].$get({ param: { id } })),
+  });
+}
+
+/** One stock item's ledger, newest first, a page at a time. */
+export function useSteelHistory(id: string, page: number) {
+  return useQuery<SteelHistory, ApiError>({
+    queryKey: ["steelHistory", id, page],
+    queryFn: async () => unwrap<SteelHistory>(await authFetch(`/api/inventory/steel/${id}/history?page=${page}`)),
+    placeholderData: (prev) => prev,
+  });
+}
+
+export function useFabricHistory(id: string, page: number) {
+  return useQuery<FabricHistory, ApiError>({
+    queryKey: ["fabricHistory", id, page],
+    queryFn: async () => unwrap<FabricHistory>(await authFetch(`/api/inventory/fabric/${id}/history?page=${page}`)),
+    placeholderData: (prev) => prev,
   });
 }
 
