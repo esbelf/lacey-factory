@@ -17,7 +17,7 @@ import {
   steelUsage,
 } from "../db/schema";
 import type { DB } from "../db/types";
-import { refreshFabricCost, sewingCost } from "./cogs";
+import { refreshFabricCost, refreshSewingCost, settleFabricShortages } from "./cogs";
 import { UserError } from "./errors";
 import { lockSteelItems, refreshSaleCost, settleShortages, takeSteel } from "./steel";
 
@@ -28,7 +28,7 @@ export type Sale = typeof sales.$inferSelect;
  * Records a sale and uses up its materials, in one transaction. A sale is never
  * refused for lack of stock (the order already happened): missing steel is
  * recorded as short and filled from the next delivery; missing fabric shows as
- * negative on hand. The same source + externalRef again returns the first sale.
+ * negative on hand and is filled as pieces come into stock (settleFabricShortages). The same source + externalRef again returns the first sale.
  */
 export async function recordSale(
   db: DB,
@@ -48,7 +48,7 @@ export async function recordSale(
         .innerJoin(steelItems, eq(productSteel.steelItemId, steelItems.id))
         .where(eq(productSteel.productId, product.id)),
       tx
-        .select({ cutSizeId: productComponents.cutSizeId, qty: productComponents.qty, requiresSewing: cutSizes.requiresSewing })
+        .select({ cutSizeId: productComponents.cutSizeId, qty: productComponents.qty })
         .from(productComponents)
         .innerJoin(cutSizes, eq(productComponents.cutSizeId, cutSizes.id))
         .where(eq(productComponents.productId, product.id)),
@@ -94,24 +94,17 @@ export async function recordSale(
     }
 
     // Fabric: oldest in-stock pieces; anything beyond them comes off the adjustment count.
-    const sewn = { inHouse: 0, summit: 0 };
     const sizeIds = [...new Set(fabric.map((f) => f.cutSizeId))].sort();
     if (sizeIds.length) await tx.select({ id: cutSizes.id }).from(cutSizes).where(inArray(cutSizes.id, sizeIds)).for("update");
     for (const f of fabric) {
       const need = f.qty * input.qty;
       const got = await tx
-        .select({ id: pieces.id, sewnBy: pieces.sewnBy })
+        .select({ id: pieces.id })
         .from(pieces)
         .where(and(eq(pieces.cutSizeId, f.cutSizeId), eq(pieces.status, "in_stock"), isNull(pieces.voidedAt)))
         .orderBy(asc(pieces.cutOn), asc(pieces.createdAt), asc(pieces.id))
         .limit(need)
         .for("update");
-      if (f.requiresSewing) {
-        for (const p of got) {
-          if (p.sewnBy === "summit") sewn.summit++;
-          else if (p.sewnBy === "in_house") sewn.inHouse++;
-        }
-      }
       if (got.length) {
         await tx
           .update(pieces)
@@ -133,14 +126,7 @@ export async function recordSale(
 
     await refreshSaleCost(tx, sale.id);
     await refreshFabricCost(tx, sale.id);
-    // Sewing is charged at today's rates and doesn't change later.
-    const sewing = sewingCost(
-      input.qty,
-      fabric.some((f) => f.requiresSewing),
-      sewn,
-      { inHouse: product.sewCostInHouse, summit: product.sewCostSummit },
-    );
-    await tx.update(sales).set({ sewingCost: sewing.cost, sewingCostMissing: sewing.missing }).where(eq(sales.id, sale.id));
+    await refreshSewingCost(tx, sale.id);
     const [saved] = await tx.select().from(sales).where(eq(sales.id, sale.id));
     return { sale: saved, created: true };
   });
@@ -165,6 +151,7 @@ export async function voidSale(db: DB, actor: string, saleId: string) {
         await tx.update(steelLots).set({ qtyRemaining: lot.qtyRemaining + u.qty }).where(eq(steelLots.id, lot.id));
       }
     }
+    const returned = await tx.selectDistinct({ cutSizeId: pieces.cutSizeId }).from(pieces).where(eq(pieces.saleId, saleId));
     const at = new Date();
     await tx.update(steelUsage).set({ voidedAt: at }).where(and(eq(steelUsage.saleId, saleId), isNull(steelUsage.voidedAt)));
     await tx.update(pieces).set({ status: "in_stock", saleId: null }).where(eq(pieces.saleId, saleId));
@@ -172,6 +159,8 @@ export async function voidSale(db: DB, actor: string, saleId: string) {
     await tx.update(sales).set({ voidedAt: at, voidedBy: actor }).where(eq(sales.id, saleId));
     // Returned poles can fill other sales that ran short.
     for (const id of itemIds) await settleShortages(tx, id);
+    // Returned pieces can fill other sales that ran short of fabric.
+    await settleFabricShortages(tx, returned.map((r) => r.cutSizeId));
   });
 }
 

@@ -18,7 +18,8 @@
     "simulate:amazon": "tsx scripts/simulate-amazon.ts",
     "simulate:shopify": "tsx scripts/simulate-shopify.ts",
     "simulate:shipstation": "tsx scripts/simulate-shipstation.ts",
-    "read-document": "tsx scripts/read-document.ts"
+    "read-document": "tsx scripts/read-document.ts",
+    "settle-fabric": "tsx scripts/settle-fabric-shortages.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.4.0",

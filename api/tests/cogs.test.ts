@@ -94,22 +94,65 @@ describe("cost of a sale", () => {
     expect(s).toMatchObject({ fabricCost: 234, sewingCost: 25 });
   });
 
+  let shortSale: string;
   it("estimates pieces it was short of from the newest priced roll", async () => {
     // One roll-B piece left: $130, plus one missing piece estimated at roll B's $5/ft.
     const s = await sale(2, "2026-10-03");
     expect(s).toMatchObject({ fabricCost: 260, fabricCostMissing: false, sewingCost: 30 });
+    shortSale = s.id;
   });
 
-  it("fills in the fabric cost when an unpriced roll gets its price", async () => {
+  it("gives new pieces to the short sale and re-costs it, including once its roll is priced", async () => {
     const c = await svc.createRoll(db, ME, { materialId, widthFt: 12, lengthFt: 300, receivedOn: "2026-10-05" });
-    await svc.recordCut(db, ME, { rollId: c.id, cutOn: "2026-10-06", lines: [{ cutSizeId: size, qty: 1 }] });
+    await svc.recordCut(db, ME, { rollId: c.id, cutOn: "2026-10-06", lines: [{ cutSizeId: size, qty: 2 }] });
     await svc.markSewnInHouse(db, ME, { sewnOn: "2026-10-07", lines: [{ cutSizeId: size, qty: 1 }] });
-    // Roll C has no price yet, so this sale's fabric cost is flagged as missing.
-    const s = await sale(1, "2026-10-08");
-    expect(s).toMatchObject({ fabricCost: 0, fabricCostMissing: true });
+    // The sewn roll-C piece fills the 10-03 shortage. Roll C has no price yet.
+    expect(await reload(shortSale)).toMatchObject({ fabricCost: 130, fabricCostMissing: true, sewingCost: 25 });
+    expect(await db.select().from(schema.inventoryAdjustments).where(eq(schema.inventoryAdjustments.saleId, shortSale))).toEqual([]);
+    expect(await svc.onHand(db, size)).toBe(0);
 
     await setRollCost(db, c.id, 600); // $2/ft → $52
-    expect(await reload(s.id)).toMatchObject({ fabricCost: 52, fabricCostMissing: false });
+    expect(await reload(shortSale)).toMatchObject({ fabricCost: 182, fabricCostMissing: false });
+  });
+
+  it("fills a shortage from pieces back from Summit, at Summit's sewing rate", async () => {
+    // Nothing in stock: estimated from roll C ($52), assumed sewn in-house.
+    const s = await sale(1, "2026-10-08");
+    expect(s).toMatchObject({ fabricCost: 52, sewingCost: 10 });
+    await svc.sendToSummit(db, ME, { sentOn: "2026-10-09", lines: [{ cutSizeId: size, qty: 1 }] });
+    const receipt = await svc.receiveFromSummit(db, ME, { cutSizeId: size, qty: 1, receivedOn: "2026-10-10" });
+    expect(await reload(s.id)).toMatchObject({ fabricCost: 52, fabricCostMissing: false, sewingCost: 15 });
+    expect(await svc.onHand(db, size)).toBe(0);
+
+    // Undoing the receipt takes the piece back off the sale: short again, back to the estimate.
+    await svc.voidSummitReceipt(db, ME, receipt.id);
+    expect(await reload(s.id)).toMatchObject({ fabricCost: 52, sewingCost: 10 });
+    const short = await db.select().from(schema.inventoryAdjustments).where(eq(schema.inventoryAdjustments.saleId, s.id));
+    expect(short.map((a) => a.qty)).toEqual([-1]);
+    expect((await db.select().from(schema.pieces).where(eq(schema.pieces.saleId, s.id))).length).toBe(0);
+    expect(await svc.onHand(db, size)).toBe(-1);
+
+    // Receiving it again fills the same sale.
+    await svc.receiveFromSummit(db, ME, { cutSizeId: size, qty: 1, receivedOn: "2026-10-11" });
+    expect(await reload(s.id)).toMatchObject({ sewingCost: 15 });
+    expect(await svc.onHand(db, size)).toBe(0);
+  });
+
+  it("undoing sewing takes sold pieces back, then refills from other stock", async () => {
+    const d = await svc.createRoll(db, ME, { materialId, widthFt: 12, lengthFt: 300, receivedOn: "2026-10-12", cost: 900 }); // $3/ft → $78
+    await svc.recordCut(db, ME, { rollId: d.id, cutOn: "2026-10-13", lines: [{ cutSizeId: size, qty: 2 }] });
+    const batch = await svc.markSewnInHouse(db, ME, { sewnOn: "2026-10-14", lines: [{ cutSizeId: size, qty: 1 }] });
+    const s = await sale(1, "2026-10-15");
+    expect(s).toMatchObject({ fabricCost: 78, sewingCost: 10 });
+    await svc.sendToSummit(db, ME, { sentOn: "2026-10-15", lines: [{ cutSizeId: size, qty: 1 }] });
+    await svc.receiveFromSummit(db, ME, { cutSizeId: size, qty: 1, receivedOn: "2026-10-16" });
+    expect(await svc.onHand(db, size)).toBe(1);
+
+    // The sold piece goes back to "cut"; the Summit-sewn piece in stock takes its place.
+    await svc.voidSewBatch(db, ME, batch.id);
+    expect(await reload(s.id)).toMatchObject({ fabricCost: 78, sewingCost: 15 });
+    expect(await db.select().from(schema.inventoryAdjustments).where(eq(schema.inventoryAdjustments.saleId, s.id))).toEqual([]);
+    expect(await svc.onHand(db, size)).toBe(0);
   });
 
   it("flags a missing sewing rate", async () => {
