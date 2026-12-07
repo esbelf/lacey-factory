@@ -19,6 +19,7 @@ import * as q from "./domain/queries";
 import * as salesSvc from "./domain/sales";
 import * as svc from "./domain/services";
 import * as steel from "./domain/steel";
+import * as history from "./domain/stock-history";
 import { type AppUser, ensureUser, listUsers, setUserRole } from "./domain/users";
 import * as mailbox from "./email/account";
 import { type VerifyResult, verifyShipStationSignature } from "./shipstation/webhook";
@@ -280,6 +281,16 @@ export function createApp(deps: AppDeps) {
     .get("/steel", async (c) => {
       const [items, activity] = await Promise.all([steel.steelSummary(c.var.db), steel.steelActivity(c.var.db)]);
       return c.json({ items, ...activity });
+    })
+    .get("/inventory/steel/:id/history", need("inventory"), async (c) => {
+      const h = await history.steelHistory(c.var.db, param(c, "id"), Number(c.req.query("page") ?? 1));
+      if (!h) throw new HTTPException(404, { message: "Item not found." });
+      return c.json(h);
+    })
+    .get("/inventory/fabric/:id/history", need("inventory"), async (c) => {
+      const h = await history.fabricHistory(c.var.db, param(c, "id"), Number(c.req.query("page") ?? 1));
+      if (!h) throw new HTTPException(404, { message: "Size not found." });
+      return c.json(h);
     })
     .get("/sales", need("inventory"), async (c) => {
       const rows = await salesSvc.listSales(c.var.db);
