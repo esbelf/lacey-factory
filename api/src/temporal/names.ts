@@ -9,6 +9,7 @@ export const WORKFLOWS = {
   shopifyOrder: "shopifyOrderWorkflow",
   shopifyPull: "shopifyPullWorkflow",
   stockAlerts: "stockAlertsWorkflow",
+  labelReport: "labelReportWorkflow",
   shipstationEvent: "shipstationEventWorkflow",
   shipstationPull: "shipstationPullWorkflow",
 } as const;
@@ -20,6 +21,8 @@ export const RENEW_SCHEDULE_ID = "renew-gmail-watch";
 export const AMAZON_SCHEDULE_ID = "amazon-order-sync";
 /** Low-stock check every 15 minutes. */
 export const STOCK_ALERT_SCHEDULE_ID = "stock-alerts";
+/** Orders without a label and labels not scanned by the carrier: 4am Eastern, Monday–Friday. */
+export const LABEL_REPORT_SCHEDULE_ID = "label-report";
 /** "Sync now" from the Orders page; one at a time. */
 export const AMAZON_SYNC_NOW_ID = "amazon-sync-now";
 

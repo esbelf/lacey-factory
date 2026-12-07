@@ -106,9 +106,18 @@ export function shipstationConfig() {
   };
 }
 
+/**
+ * The weekday 4am Eastern Slack report on orders without a label and labels the
+ * carrier hasn't scanned. Off unless LABEL_REPORT=on (production only, so staging
+ * never posts to the shared channel).
+ */
+export function labelReportConfig() {
+  return { enabled: env("LABEL_REPORT") === "on" };
+}
+
 export function slackConfig() {
   return {
-    /** Slack Incoming Webhook for low-stock alerts. Unset (local dev): alerts are only logged. */
+    /** Slack Incoming Webhook (#lacey-website): low-stock alerts and the label report. Unset (local dev): only logged. */
     webhookUrl: env("SLACK_WEBHOOK_URL"),
     appBaseUrl: env("APP_BASE_URL") ?? "http://localhost:5173",
   };

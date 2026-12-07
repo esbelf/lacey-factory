@@ -18,10 +18,17 @@ import {
   setDocumentStatus,
 } from "../domain/invoices";
 import { markSyncFailed } from "../domain/orders";
+import { labelsNotScanned, sendOrderReport } from "../domain/order-report";
 import { checkStockLevels } from "../domain/stock-alerts";
 import { ShipStationError } from "../shipstation/api";
 import type { ShipStationSource } from "../shipstation/source";
-import { ingestEvent as shipstationIngest, pullBegin as ssPullBegin, pullEnd as ssPullEnd, pullPage as ssPullPage } from "../shipstation/sync";
+import {
+  ingestEvent as shipstationIngest,
+  pullBegin as ssPullBegin,
+  pullEnd as ssPullEnd,
+  pullPage as ssPullPage,
+  refreshTracking,
+} from "../shipstation/sync";
 import type { SsWebhookBody } from "../shipstation/types";
 import { ShopifyError } from "../shopify/admin-api";
 import { type Notify, slackNotifier } from "../slack";
@@ -50,7 +57,7 @@ export interface ActivityDeps {
   shopify?: ShopifySource | null;
   /** ShipStation labels; null when SHIPSTATION_MODE=off. */
   shipstation?: ShipStationSource | null;
-  /** Slack low-stock alerts; defaults to the SLACK_WEBHOOK_URL webhook. */
+  /** Slack low-stock alerts and the label report; defaults to the SLACK_WEBHOOK_URL webhook. */
   notify?: Notify;
 }
 
@@ -101,6 +108,20 @@ export function createActivities({
     /** Low-stock alerts, Monday reminders and back-in-stock notes (stock-alerts schedule). */
     async checkStockLevels() {
       return checkStockLevels(db, notify);
+    },
+
+    /** Label report, step 1: ask ShipStation about labels the carrier hasn't scanned (a missed webhook isn't a false alarm). */
+    async refreshUnscannedTracking(): Promise<number> {
+      if (!shipstation) return 0;
+      const ids = [...new Set((await labelsNotScanned(db)).map((l) => l.labelId))];
+      heartbeat();
+      return shipstationCall(() => refreshTracking(db, shipstation, ids));
+    },
+
+    /** Label report, step 2: post orders without a label and labels not scanned to Slack. */
+    async sendLabelReport() {
+      const r = await sendOrderReport(db, notify);
+      return { waiting: r.waiting, products: r.products.length, notScanned: r.notScanned.length };
     },
 
     async getStoredHistoryId(email: string): Promise<string> {

@@ -4,7 +4,15 @@ import { sumMoney } from "@lacey-factory/shared/money";
 
 import type { DB } from "../db/types";
 import { markSyncDone, markSyncStarted, syncState } from "../domain/orders";
-import { markShipped, rematchShipments, type ShipmentValues, upsertShipment } from "../domain/shipments";
+import {
+  markShipped,
+  rematchShipments,
+  setTrackingByLabel,
+  setTrackingByNumber,
+  type ShipmentValues,
+  trackingFromCode,
+  upsertShipment,
+} from "../domain/shipments";
 import type { ShipStationSource } from "./source";
 import type { SsLabel, SsShipment, SsWebhookBody } from "./types";
 
@@ -32,6 +40,9 @@ export function shipmentValues(label: SsLabel, shipment: SsShipment | null, ship
     cost: sumMoney([label.shipment_cost?.amount ?? 0, label.insurance_cost?.amount ?? 0]),
     currency: label.shipment_cost?.currency?.toUpperCase() ?? null,
     voidedAt: voided ? new Date(label.voided_at ?? Date.now()) : null,
+    labelCreatedAt: label.created_at ? new Date(label.created_at) : null,
+    /** The label's own tracking_status; upsertShipment maps it and never lets it undo a better one. */
+    trackingStatus: label.tracking_status ?? null,
     raw: { label, shipment },
   };
 }
@@ -74,6 +85,7 @@ export type EventResult = { event: string; labels: number; matched: number };
  */
 export async function ingestEvent(db: DB, source: ShipStationSource, body: SsWebhookBody, now = new Date()): Promise<EventResult> {
   const event = String(body.event ?? body.resource_type ?? "").toLowerCase();
+  if (event.includes("track")) return ingestTracking(db, source, body, event, now);
   const shipped = event.includes("fulfillment_shipped");
   const data = isObj(body.data) ? body.data : {};
   const labelId = str(data.label_id) ?? str(body.label_id);
@@ -97,6 +109,40 @@ export async function ingestEvent(db: DB, source: ShipStationSource, body: SsWeb
   }
   if (labels.length) await markSyncDone(db, "shipstation", { cursor: null, ordersSeen: labels.length });
   return { event, labels: labels.length, matched };
+}
+
+/**
+ * A tracking webhook (`track`, `track_event_v2`). Its body isn't documented, so
+ * this reads the tracking number and status code from `data` or the top level,
+ * and asks ShipStation for the label's tracking when only a label id is given.
+ */
+async function ingestTracking(db: DB, source: ShipStationSource, body: SsWebhookBody, event: string, now: Date): Promise<EventResult> {
+  const data = isObj(body.data) ? body.data : {};
+  const pick = (key: string) => str(data[key]) ?? str(body[key]);
+  const trackingNumber = pick("tracking_number");
+  const labelId = pick("label_id");
+  let status = trackingFromCode(pick("status_code"));
+  if (!status && labelId) status = trackingFromCode((await source.getLabelTracking(labelId))?.status_code);
+  if (!status) return { event, labels: 0, matched: 0 };
+  const labels = trackingNumber
+    ? await setTrackingByNumber(db, trackingNumber, status, now)
+    : labelId
+      ? await setTrackingByLabel(db, labelId, status, now)
+      : 0;
+  return { event, labels, matched: 0 };
+}
+
+/**
+ * Ask ShipStation where each of these labels' packages is now, and save it.
+ * Used by the morning report on labels the carrier hasn't scanned yet.
+ */
+export async function refreshTracking(db: DB, source: ShipStationSource, labelIds: string[], now = new Date()): Promise<number> {
+  let updated = 0;
+  for (const id of labelIds) {
+    const status = trackingFromCode((await source.getLabelTracking(id))?.status_code);
+    if (status) updated += await setTrackingByLabel(db, id, status, now);
+  }
+  return updated;
 }
 
 /** Where a re-check starts (ISO time): the given date, else just before the last one, else 30 days back. */

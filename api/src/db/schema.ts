@@ -772,6 +772,14 @@ export const shipments = pgTable(
     cost: money("cost").notNull(),
     currency: text("currency"),
     voidedAt: timestamp("voided_at", { withTimezone: true }),
+    /** When ShipStation says the label was bought. */
+    labelCreatedAt: timestamp("label_created_at", { withTimezone: true }),
+    /**
+     * Where the package is (`TrackingStatus` in domain/shipments.ts): from tracking
+     * webhooks, the label's own tracking_status, and the morning report's check.
+     */
+    trackingStatus: text("tracking_status"),
+    trackingUpdatedAt: timestamp("tracking_updated_at", { withTimezone: true }),
     raw: jsonb("raw").notNull(),
     createdAt: createdAt(),
     syncedAt: timestamp("synced_at", { withTimezone: true }).defaultNow().notNull(),

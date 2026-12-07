@@ -1,6 +1,6 @@
 // Minimal ShipStation API V2 client: labels, shipments and webhook subscriptions.
 // Auth is one key in the API-Key header. https://docs.shipstation.com/authentication
-import type { SsLabel, SsLabelsPage, SsShipment, SsWebhook } from "./types";
+import type { SsLabel, SsLabelsPage, SsShipment, SsTracking, SsWebhook } from "./types";
 
 export const SHIPSTATION_HOST = "api.shipstation.com";
 
@@ -58,6 +58,10 @@ export class ShipStationApi {
     if (q.status) p.set("label_status", q.status);
     if (q.shipmentId) p.set("shipment_id", q.shipmentId);
     return this.request<SsLabelsPage>(`/v2/labels?${p}`);
+  }
+
+  getLabelTracking(labelId: string) {
+    return this.request<SsTracking>(`/v2/labels/${encodeURIComponent(labelId)}/track`);
   }
 
   getShipment(shipmentId: string) {

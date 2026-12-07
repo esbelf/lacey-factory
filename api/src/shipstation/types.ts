@@ -19,6 +19,19 @@ export type SsLabel = {
   service_code?: string | null;
   voided?: boolean;
   voided_at?: string | null;
+  /** unknown, in_transit, error, delivered */
+  tracking_status?: string | null;
+};
+
+/**
+ * Tracking details (GET /v2/labels/{id}/track, and tracking webhooks). status_code:
+ * UN unknown, NY not yet in system, AC accepted, IT in transit, EX exception,
+ * AT delivery attempt, DE delivered, SP delivered to a collection point.
+ */
+export type SsTracking = {
+  tracking_number?: string | null;
+  status_code?: string | null;
+  status_description?: string | null;
 };
 
 export type SsShipment = {
@@ -50,5 +63,9 @@ export type SsWebhookBody = {
   [key: string]: unknown;
 };
 
-/** The events we subscribe to: a label bought (cost) and an order shipped. */
-export const SHIPSTATION_EVENTS = ["label_created_v2", "fulfillment_shipped_v2"] as const;
+/**
+ * The events we subscribe to: a label bought (cost), an order shipped, and tracking
+ * updates (where the package is). The spec lists both `track` and `track_event_v2`
+ * without saying which fires for labels bought in ShipStation, so we take both.
+ */
+export const SHIPSTATION_EVENTS = ["label_created_v2", "fulfillment_shipped_v2", "track", "track_event_v2"] as const;

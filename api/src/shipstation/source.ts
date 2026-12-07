@@ -5,7 +5,7 @@ import path from "node:path";
 
 import { shipstationConfig } from "../config";
 import { type LabelQuery, ShipStationApi, ShipStationError } from "./api";
-import { SHIPSTATION_EVENTS, type SsLabel, type SsLabelsPage, type SsShipment } from "./types";
+import { SHIPSTATION_EVENTS, type SsLabel, type SsLabelsPage, type SsShipment, type SsTracking } from "./types";
 
 export type WebhookSetup = { added: string[]; elsewhere: { event: string; url: string }[] };
 
@@ -13,6 +13,8 @@ export interface ShipStationSource {
   getLabel(labelId: string): Promise<SsLabel | null>;
   listLabels(q: LabelQuery): Promise<SsLabelsPage>;
   getShipment(shipmentId: string): Promise<SsShipment | null>;
+  /** Where a label's package is now (carrier tracking), or null when ShipStation doesn't know the label. */
+  getLabelTracking(labelId: string): Promise<SsTracking | null>;
   /** GET a webhook's resource_url (only on api.shipstation.com). */
   fetchResource(url: string): Promise<unknown>;
   /** Subscribe `url` to our events. One URL per event per account, so events pointing elsewhere are left alone. */
@@ -46,6 +48,15 @@ export class LiveShipStationSource implements ShipStationSource {
     }
   }
 
+  async getLabelTracking(labelId: string) {
+    try {
+      return await this.api.getLabelTracking(labelId);
+    } catch (err) {
+      if (notFound(err)) return null;
+      throw err;
+    }
+  }
+
   fetchResource(url: string) {
     return this.api.request<unknown>(url);
   }
@@ -66,8 +77,8 @@ export class LiveShipStationSource implements ShipStationSource {
   }
 }
 
-/** One file per label: { label, shipment }, in ShipStation's own JSON shape. */
-export type FakeLabelFile = { label: SsLabel; shipment: SsShipment };
+/** One file per label: { label, shipment, tracking }, in ShipStation's own JSON shape. */
+export type FakeLabelFile = { label: SsLabel; shipment: SsShipment; tracking?: SsTracking };
 
 export class FakeShipStationSource implements ShipStationSource {
   constructor(private dir: string) {}
@@ -105,6 +116,12 @@ export class FakeShipStationSource implements ShipStationSource {
     return (await this.all()).find((f) => f.shipment.shipment_id === shipmentId)?.shipment ?? null;
   }
 
+  async getLabelTracking(labelId: string) {
+    const f = (await this.all()).find((x) => x.label.label_id === labelId);
+    if (!f) return null;
+    return f.tracking ?? { tracking_number: f.label.tracking_number ?? null, status_code: "UN", status_description: "Unknown" };
+  }
+
   async fetchResource(url: string) {
     const u = new URL(url);
     const [, , kind, id] = u.pathname.split("/"); // /v2/labels/<id>
@@ -126,6 +143,7 @@ class MisconfiguredShipStationSource implements ShipStationSource {
   getLabel = () => this.fail();
   listLabels = () => this.fail();
   getShipment = () => this.fail();
+  getLabelTracking = () => this.fail();
   fetchResource = () => this.fail();
   ensureWebhooks = () => this.fail();
 }

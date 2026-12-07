@@ -6,6 +6,7 @@
 //   npm run simulate:shipstation -w api -- 112-1234567-1234567   # an Amazon order number, or a Shopify #1001
 //   npm run simulate:shipstation -w api -- latest shipped    # ShipStation marks it shipped
 //   npm run simulate:shipstation -w api -- latest void       # void its newest label, then re-check (voids have no webhook)
+//   npm run simulate:shipstation -w api -- latest track IT   # carrier tracking update for its newest label (AC, IT, DE, UN…)
 //   npm run simulate:shipstation -w api -- unknown           # a label for an order we don't have (stays unlinked)
 //   add --cost 24.95 to set the label cost
 //
@@ -32,7 +33,7 @@ const flag = (name: string) => {
   return i >= 0 ? args[i + 1] : undefined;
 };
 const positional = args.filter((a, i) => !a.startsWith("--") && !args[i - 1]?.startsWith("--"));
-const [target = "latest", action = "label"] = positional;
+const [target = "latest", action = "label", statusCode = "IT"] = positional;
 const cost = flag("cost") ? Number(flag("cost")) : undefined;
 const apiUrl = process.env.SIMULATE_API_URL ?? "http://localhost:8787";
 
@@ -87,10 +88,18 @@ async function main() {
   };
   const name = o.orderName ?? o.externalId;
 
-  if (action === "void" || action === "shipped") {
+  if (action === "void" || action === "shipped" || action === "track") {
     const labels = await labelsFor(c.fakeDir, externalOrderId);
     const last = labels.at(-1);
     if (!last) throw new Error(`Order ${name} has no fake label yet. Run: simulate:shipstation -- ${target}`);
+    if (action === "track") {
+      const code = statusCode.toUpperCase();
+      last.tracking = { tracking_number: last.label.tracking_number, status_code: code };
+      await save(last);
+      console.log(`Tracking ${code} for label ${last.label.label_id} on order ${name}`);
+      await sendWebhook({ resource_type: "API_TRACK", event: "track", data: { tracking_number: last.label.tracking_number, status_code: code } });
+      return;
+    }
     if (action === "shipped") {
       console.log(`Order ${name} marked shipped in ShipStation`);
       await sendWebhook({ resource_type: "FULFILLMENT_SHIPPED_V2", data: { shipment_id: last.shipment.shipment_id } });
