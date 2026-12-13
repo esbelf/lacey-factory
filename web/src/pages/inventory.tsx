@@ -21,7 +21,7 @@ const REASONS = {
 } as const;
 
 const LOT_SOURCE = { invoice: "Invoice", opening_balance: "Opening balance", count_correction: "Count correction" } as const;
-const SALE_SOURCE = { manual: "Entered by hand", shopify: "Shopify", amazon: "Amazon", api: "API" } as const;
+const SALE_SOURCE = { manual: "Entered by hand", shopify: "Shopify", amazon: "Amazon", api: "API", dealer: "Dealer portal" } as const;
 
 const negative = (n: number) => clsx(n < 0 && "text-danger");
 

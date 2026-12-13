@@ -1,0 +1,1 @@
+ALTER TYPE "public"."sale_source" ADD VALUE 'dealer';

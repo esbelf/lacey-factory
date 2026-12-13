@@ -24,7 +24,7 @@ export function ItemStateBadge({ state }: { state: ItemState }) {
 export const MARKET_LABEL: Record<string, string> = { US: "🇺🇸 US", CA: "🇨🇦 Canada" };
 
 export type Channel = "amazon" | "shopify";
-export const CHANNEL_LABEL: Record<string, string> = { amazon: "Amazon", shopify: "Shopify", manual: "Manual", api: "API" };
+export const CHANNEL_LABEL: Record<string, string> = { amazon: "Amazon", shopify: "Shopify", manual: "Manual", api: "API", dealer: "Dealer" };
 
 /** Where an order went: "Traverse City, MI" plus a flag for Canada. */
 export function shipToShort(o: { shipCity: string | null; shipState: string | null; shipCountry: string | null }) {

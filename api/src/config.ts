@@ -88,6 +88,11 @@ export function shopifyConfig() {
   };
 }
 
+/** Orders from the dealer portal (dealers.lakemat.com). Unset secret = the webhook refuses everything. */
+export function dealersConfig() {
+  return { webhookSecret: env("DEALER_WEBHOOK_SECRET") };
+}
+
 export type ShipStationMode = "off" | "fake" | "live";
 
 export function shipstationConfig() {

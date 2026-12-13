@@ -7,8 +7,9 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 
 import type { Authenticate } from "./auth";
-import { amazonConfig, emailConfig, shipstationConfig, shopifyConfig } from "./config";
+import { amazonConfig, dealersConfig, emailConfig, shipstationConfig, shopifyConfig } from "./config";
 import type { DB } from "./db/types";
+import { dealerOrderSchema, normalizeDealerOrder, verifyDealerSignature } from "./dealers/webhook";
 import { loadCatalog } from "./domain/catalog";
 import { setRollCost } from "./domain/cogs";
 import * as cust from "./domain/customers";
@@ -99,6 +100,7 @@ const PUBLIC_PATHS = new Set([
   "/api/webhooks/gmail",
   "/api/webhooks/shopify",
   "/api/webhooks/shipstation",
+  "/api/webhooks/dealers",
 ]);
 
 const saleSource = z.enum(["amazon", "shopify"], { message: "Pick Amazon or Shopify." });
@@ -219,6 +221,32 @@ export function createApp(deps: AppDeps) {
     await ord.markEventReceived(db, "shopify");
     await deps.notifyShopifyOrder(hook.orderGid, hook.webhookId);
     return c.body(null, 200);
+  });
+
+  // Dealer portal orders (lacey-dealers), signed with DEALER_WEBHOOK_SECRET. Saved
+  // and applied right away (no Temporal): it's one order, and the portal retries
+  // until it gets a 200.
+  app.post("/webhooks/dealers", async (c) => {
+    const { webhookSecret } = dealersConfig();
+    const raw = await c.req.text();
+    const timestamp = c.req.header("x-dealers-timestamp");
+    if (!webhookSecret || !verifyDealerSignature(raw, timestamp, c.req.header("x-dealers-signature"), webhookSecret)) {
+      console.warn("Dealer webhook rejected:", { reason: webhookSecret ? "bad signature" : "DEALER_WEBHOOK_SECRET not set" });
+      return c.json({ error: "Unauthorized" }, 401);
+    }
+    let body: unknown;
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      return c.json({ error: "Body isn't JSON." }, 400);
+    }
+    const parsed = dealerOrderSchema.safeParse(body);
+    if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message ?? "Bad order." }, 400);
+    const db = deps.getDb();
+    await ord.markEventReceived(db, "dealer");
+    const { id } = await ord.saveOrder(db, normalizeDealerOrder(parsed.data, new Date(Number(timestamp) * 1000)));
+    await ord.applyOrder(db, id);
+    return c.json({ ok: true, id });
   });
 
   // ShipStation label and shipped webhooks, signed with ShipStation's RSA key.

@@ -482,7 +482,7 @@ export const steelLots = pgTable(
   (t) => [index("steel_lots_item_idx").on(t.steelItemId, t.receivedOn)],
 );
 
-export const saleSource = pgEnum("sale_source", ["manual", "shopify", "amazon", "api"]);
+export const saleSource = pgEnum("sale_source", ["manual", "shopify", "amazon", "api", "dealer"]);
 
 /**
  * A product sale. Recording one takes the product's steel (oldest lots first)

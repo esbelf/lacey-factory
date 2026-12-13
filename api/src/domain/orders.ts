@@ -27,17 +27,20 @@ export type NormalizedOrder = { order: OrderValues; items: OrderItemValues[]; cu
 /** Who the app records channel sales as. */
 export const syncActor = (source: SaleSource) => `${source}-sync`;
 
-const CHANNEL_NAMES: Partial<Record<SaleSource, string>> = { amazon: "Amazon", shopify: "Shopify" };
+const CHANNEL_NAMES: Partial<Record<SaleSource, string>> = { amazon: "Amazon", shopify: "Shopify", dealer: "Dealer" };
 
 /** Statuses where the buyer has paid, so the sale counts. */
 const PAID: Partial<Record<SaleSource, Set<string>>> = {
   amazon: new Set(["Unshipped", "PartiallyShipped", "Shipped", "InvoiceUnconfirmed"]),
   // Shopify's displayFinancialStatus. A partial refund keeps the sale (returns aren't handled yet).
   shopify: new Set(["PAID", "PARTIALLY_PAID", "PARTIALLY_REFUNDED"]),
+  // Dealer portal (dealers.lakemat.com): only placed orders are sent (card paid, or Net-30 invoiced).
+  dealer: new Set(["placed"]),
 };
 const CANCELED: Partial<Record<SaleSource, Set<string>>> = {
   amazon: new Set(["Canceled", "Unfulfillable"]),
   shopify: new Set(["REFUNDED", "VOIDED"]),
+  dealer: new Set(["canceled"]),
 };
 
 export function wantedState(source: SaleSource, status: string, canceledAt?: Date | null): "paid" | "waiting" | "canceled" {
@@ -122,12 +125,7 @@ export async function applyOrder(db: DB, orderId: string, actorOverride?: string
     }
     if (item.state === "recorded") continue;
 
-    const [mapping] = item.sku
-      ? await db
-          .select()
-          .from(channelSkus)
-          .where(and(eq(channelSkus.source, order.source), eq(channelSkus.sku, item.sku)))
-      : [];
+    const mapping = item.sku ? await findSkuMapping(db, order.source, item.sku) : undefined;
     if (!mapping) {
       await setItem(db, item.id, {
         state: "needs_mapping",
@@ -154,6 +152,17 @@ export async function applyOrder(db: DB, orderId: string, actorOverride?: string
       await setItem(db, item.id, { state: "needs_recipe", problem: err.message, productId: mapping.productId });
     }
   }
+}
+
+/**
+ * The channel's SKU link. Dealer orders use the Shopify catalog's SKUs, so a
+ * dealer SKU without its own link falls back to the Shopify one.
+ */
+async function findSkuMapping(db: DB, source: SaleSource, sku: string) {
+  const [own] = await db.select().from(channelSkus).where(and(eq(channelSkus.source, source), eq(channelSkus.sku, sku)));
+  if (own || source !== "dealer") return own;
+  const [shopify] = await db.select().from(channelSkus).where(and(eq(channelSkus.source, "shopify"), eq(channelSkus.sku, sku)));
+  return shopify;
 }
 
 function saleNote(o: Order) {

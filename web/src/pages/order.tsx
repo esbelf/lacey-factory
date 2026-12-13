@@ -268,7 +268,7 @@ function CostSummary({ o, tax }: { o: OrderDetail; tax: number }) {
         ),
         true,
       )}
-      <p className="text-sm text-muted">Before {o.source === "amazon" ? "Amazon" : "Shopify"} fees.</p>
+      <p className="text-sm text-muted">{o.source === "dealer" ? "Dealer price; no channel fees." : `Before ${o.source === "amazon" ? "Amazon" : "Shopify"} fees.`}</p>
     </div>
   );
 }
