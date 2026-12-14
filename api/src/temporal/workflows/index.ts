@@ -10,3 +10,4 @@ export { stockAlertsWorkflow } from "./stock-alerts";
 export { labelReportWorkflow } from "./label-report";
 export { shipstationEventWorkflow } from "./shipstation-event";
 export { shipstationPullWorkflow } from "./shipstation-pull";
+export { shipstationPushWorkflow } from "./shipstation-push";

@@ -30,7 +30,10 @@ export type ShopifyLineItem = {
   name: string;
   title?: string;
   variantTitle?: string | null;
+  /** As ordered. */
   quantity: number;
+  /** After order edits and removals: what's left to ship. */
+  currentQuantity?: number | null;
   originalTotalSet: ShopifyMoneyBag;
   totalDiscountSet?: ShopifyMoneyBag | null;
   taxLines?: ShopifyTaxLine[];

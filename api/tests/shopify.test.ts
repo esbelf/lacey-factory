@@ -296,6 +296,7 @@ describe("POST /api/webhooks/shopify", () => {
       startShopifyPull: async () => "started",
       notifyShipStation: async () => {},
       startShipStationPull: async () => "started",
+      startShipStationPush: async () => "started",
     });
   });
   afterAll(() => {

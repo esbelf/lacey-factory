@@ -631,6 +631,14 @@ function ShipStationStatus({ status }: { status: OrdersStatus["shipstation"] }) 
             {sync?.lastOkAt && <>, last re-check {formatDateTime(sync.lastOkAt)}</>}.
           </span>
           <span>Voided labels don&apos;t send a webhook: re-check to drop them from the cost.</span>
+          {status.push.mode !== "off" && (
+            <span>
+              Lacey Factory store{status.push.mode === "shadow" ? " (trial, on hold)" : ""}: {status.push.counts.pushed ?? 0} sent
+              {status.push.counts.problem ? `, ${status.push.counts.problem} need a fix` : ""}
+              {status.push.counts.error ? `, ${status.push.counts.error} refused` : ""}
+              {status.push.counts.canceled ? `, ${status.push.counts.canceled} canceled` : ""}. Every 5 minutes.
+            </span>
+          )}
           <ActionForm action={post("/api/orders/sync")} className="mt-2 flex flex-wrap items-end gap-2">
             <input type="hidden" name="source" value="shipstation" />
             <Field label="Since" hint={sync?.cursor ? "Empty: since the last re-check" : "Empty: the last 30 days"}>

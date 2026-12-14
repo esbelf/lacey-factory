@@ -11,7 +11,7 @@ import { ScheduleAlreadyRunning, ScheduleOverlapPolicy } from "@temporalio/clien
 import { NativeConnection, Worker } from "@temporalio/worker";
 
 import { orderSource } from "./amazon/order-source";
-import { amazonConfig, claudeConfig, labelReportConfig, shipstationConfig, shopifyConfig, temporalConfig } from "./config";
+import { amazonConfig, claudeConfig, labelReportConfig, shipstationConfig, shipstationPushConfig, shopifyConfig, temporalConfig } from "./config";
 import { getDb } from "./db";
 import { mailSource } from "./email/mail-source";
 import { type ShipStationSource, shipstationSource } from "./shipstation/source";
@@ -21,7 +21,14 @@ import { getDocument, putDocument } from "./storage";
 import { createActivities } from "./temporal/activities";
 import { temporalClient, connectionOptions } from "./temporal/client";
 import { ClaudeDocumentReader } from "./temporal/extract";
-import { AMAZON_SCHEDULE_ID, LABEL_REPORT_SCHEDULE_ID, RENEW_SCHEDULE_ID, STOCK_ALERT_SCHEDULE_ID, WORKFLOWS } from "./temporal/names";
+import {
+  AMAZON_SCHEDULE_ID,
+  LABEL_REPORT_SCHEDULE_ID,
+  RENEW_SCHEDULE_ID,
+  SHIPSTATION_PUSH_SCHEDULE_ID,
+  STOCK_ALERT_SCHEDULE_ID,
+  WORKFLOWS,
+} from "./temporal/names";
 
 if (process.env.DEV_AUTH_EMAIL && process.env.NODE_ENV !== "development") {
   throw new Error("DEV_AUTH_EMAIL must never be set outside local development.");
@@ -85,6 +92,32 @@ async function ensureLabelReportSchedule() {
   } catch (err) {
     if (!(err instanceof ScheduleAlreadyRunning)) throw err;
     await handle.update((prev) => ({ ...prev, spec }));
+  }
+}
+
+/**
+ * Orders into the Lacey Factory store in ShipStation, every 5 minutes. Removed
+ * unless SHIPSTATION_PUSH is shadow/live and ShipStation is on.
+ */
+async function ensureShipStationPushSchedule() {
+  const client = await temporalClient();
+  const handle = client.schedule.getHandle(SHIPSTATION_PUSH_SCHEDULE_ID);
+  const push = shipstationPushConfig();
+  if (push.mode === "off" || shipstationConfig().mode === "off") {
+    await handle.delete().catch(() => undefined);
+    return;
+  }
+  if (!push.storeId) console.warn("SHIPSTATION_PUSH is on but SHIPSTATION_FACTORY_STORE_ID isn't set: pushes will fail.");
+  try {
+    await client.schedule.create({
+      scheduleId: SHIPSTATION_PUSH_SCHEDULE_ID,
+      spec: { intervals: [{ every: "5m" }] },
+      action: { type: "startWorkflow", workflowType: WORKFLOWS.shipstationPush, taskQueue: temporalConfig().taskQueue, args: [{}] },
+      policies: { overlap: ScheduleOverlapPolicy.SKIP },
+    });
+    console.log(`Created the ShipStation push schedule (every 5 minutes, ${push.mode} mode).`);
+  } catch (err) {
+    if (!(err instanceof ScheduleAlreadyRunning)) throw err;
   }
 }
 
@@ -183,6 +216,7 @@ async function main() {
   await ensureAmazonSchedule();
   await ensureStockAlertSchedule();
   await ensureLabelReportSchedule();
+  await ensureShipStationPushSchedule();
   await ensureShopifyWebhooks(shopify);
   await ensureShipStationWebhooks(shipstation);
   console.log(`Worker polling task queue "${c.taskQueue}" on ${c.address}`);

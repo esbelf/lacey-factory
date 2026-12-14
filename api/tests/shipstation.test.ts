@@ -200,6 +200,7 @@ describe("ShipStation webhook signatures", () => {
         notified.push(b);
       },
       startShipStationPull: async () => "started",
+      startShipStationPush: async () => "started",
       verifyShipStation: (raw, header) => verifyShipStationSignature(raw, header, { jwksUrl: "https://jwks.test/jwks", fetch: jwksFetch, now: NOW }),
     });
   });

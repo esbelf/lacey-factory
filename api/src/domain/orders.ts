@@ -3,13 +3,13 @@
 // and a cancel undoes it. Everything here is safe to run again.
 import { todayInMichigan } from "@lacey-factory/shared/feet";
 import { sumMoney } from "@lacey-factory/shared/money";
-import { and, desc, eq, ilike, inArray, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 
 import { channelSkus, channelSync, customers, orderItems, orders, products, sales, shipments, type SyncSource } from "../db/schema";
 import type { DB } from "../db/types";
 import { type CustomerInput, matchCustomer } from "./customers";
 import { UserError } from "./errors";
-import { recordSale, type SaleSource, voidSale } from "./sales";
+import { recordSale, releaseSaleRef, type SaleSource, voidSale } from "./sales";
 import { linkWaitingShipments, shipmentsForOrder, shippingForOrders } from "./shipments";
 
 export type Order = typeof orders.$inferSelect;
@@ -88,6 +88,12 @@ export async function saveOrder(db: DB, n: NormalizedOrder): Promise<{ id: strin
   });
 }
 
+/** Whether an order exists (routes that act on one). */
+export async function findOrderById(db: DB, id: string) {
+  const [o] = await db.select({ id: orders.id }).from(orders).where(eq(orders.id, id));
+  return o ?? null;
+}
+
 /** Saved copy of an order, for skipping unchanged ones during sync. */
 export async function findOrder(db: DB, source: SaleSource, externalId: string) {
   const [o] = await db
@@ -110,7 +116,12 @@ export async function applyOrder(db: DB, orderId: string, actorOverride?: string
   const items = await db.select().from(orderItems).where(eq(orderItems.orderId, orderId));
   const want = wantedState(order.source, order.status, order.canceledAt);
 
+  let shipped: boolean | undefined;
+  const isShipped = async () => (shipped ??= await hasShipped(db, order));
+
   for (const item of items) {
+    // A shipped line that drops to 0 is a refund, like any other cut after shipping: the sale and stock stay.
+    if (want !== "canceled" && item.qtyOrdered < 1 && item.state === "recorded" && (await isShipped())) continue;
     if (want === "canceled" || item.qtyOrdered < 1) {
       if (item.saleId) {
         const [sale] = await db.select({ voidedAt: sales.voidedAt }).from(sales).where(eq(sales.id, item.saleId));
@@ -123,7 +134,10 @@ export async function applyOrder(db: DB, orderId: string, actorOverride?: string
       if (item.state !== "waiting" && item.state !== "recorded") await setItem(db, item.id, { state: "waiting", problem: null });
       continue;
     }
-    if (item.state === "recorded") continue;
+    if (item.state === "recorded") {
+      if (item.qtyRecorded != null && item.qtyRecorded !== item.qtyOrdered && !(await isShipped())) await requantify(db, actor, order, item);
+      continue;
+    }
 
     const mapping = item.sku ? await findSkuMapping(db, order.source, item.sku) : undefined;
     if (!mapping) {
@@ -146,11 +160,56 @@ export async function applyOrder(db: DB, orderId: string, actorOverride?: string
         externalRef: saleRef(order, item),
         note: saleNote(order),
       });
-      await setItem(db, item.id, { state: "recorded", problem: null, productId: mapping.productId, saleId: sale.id });
+      await setItem(db, item.id, { state: "recorded", problem: null, productId: mapping.productId, saleId: sale.id, qtyRecorded: item.qtyOrdered });
     } catch (err) {
       if (!(err instanceof UserError)) throw err;
       await setItem(db, item.id, { state: "needs_recipe", problem: err.message, productId: mapping.productId });
     }
+  }
+}
+
+/** The channel says the order has (partly) shipped, or we bought a label for it. */
+async function hasShipped(db: DB, order: Order) {
+  if (["Shipped", "PartiallyShipped"].includes(order.status)) return true;
+  if (["FULFILLED", "PARTIALLY_FULFILLED"].includes(order.fulfillmentStatus ?? "")) return true;
+  const [label] = await db
+    .select({ id: shipments.id })
+    .from(shipments)
+    .where(and(eq(shipments.orderId, order.id), eq(shipments.status, "completed"), isNull(shipments.voidedAt)))
+    .limit(1);
+  return !!label;
+}
+
+/**
+ * A recorded line whose quantity changed (an order edit before shipping):
+ * undo its sale and record it again at the new quantity, with the same product
+ * and products per unit as before (a SKU remap never changes a recorded sale).
+ * Once the order has shipped, a change is a return or refund and stock stays as is.
+ */
+async function requantify(db: DB, actor: string, order: Order, item: OrderItem) {
+  const recorded = item.qtyRecorded;
+  if (recorded == null || !item.saleId) return;
+  try {
+    // All or nothing: if the new sale can't be recorded, the old one stays as it was and a later sync tries again.
+    await db.transaction(async (tx) => {
+      const [old] = await tx.select().from(sales).where(eq(sales.id, item.saleId!)).for("update");
+      if (!old || old.voidedAt) return;
+      const perUnit = old.qty / recorded;
+      await voidSale(tx, actor, old.id);
+      await releaseSaleRef(tx, old.id);
+      const { sale } = await recordSale(tx, actor, {
+        productId: old.productId,
+        qty: item.qtyOrdered * perUnit,
+        soldOn: old.soldOn,
+        source: order.source,
+        externalRef: saleRef(order, item),
+        note: saleNote(order),
+      });
+      await tx.update(orderItems).set({ saleId: sale.id, qtyRecorded: item.qtyOrdered, problem: null }).where(eq(orderItems.id, item.id));
+    });
+  } catch (err) {
+    if (!(err instanceof UserError)) throw err;
+    await setItem(db, item.id, { problem: `Quantity changed to ${item.qtyOrdered}, but the sale couldn't be recorded again: ${err.message}` });
   }
 }
 
@@ -262,7 +321,7 @@ export const TO_SHIP_WINDOW_DAYS = 30;
  * that counts, Amazon doesn't say Shipped, Shopify doesn't say fulfilled, and
  * Amazon isn't shipping it itself (FBA).
  */
-const toShip = sql<boolean>`(${and(
+export const toShip = sql<boolean>`(${and(
   sql`${orders.purchasedAt} > now() - make_interval(days => ${TO_SHIP_WINDOW_DAYS})`,
   sql`${orders.canceledAt} is null`,
   statusIn(PAID),

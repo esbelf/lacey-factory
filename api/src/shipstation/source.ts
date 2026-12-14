@@ -1,11 +1,12 @@
 // Where ShipStation labels are read from: the V2 API (live) or a local folder of
 // JSON written by `npm run simulate:shipstation` (fake).
-import { readdir, readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { shipstationConfig } from "../config";
 import { type LabelQuery, ShipStationApi, ShipStationError } from "./api";
-import { SHIPSTATION_EVENTS, type SsLabel, type SsLabelsPage, type SsShipment, type SsTracking } from "./types";
+import { SHIPSTATION_EVENTS, type SsLabel, type SsLabelsPage, type SsShipment, type SsShipmentRequest, type SsTracking } from "./types";
 
 export type WebhookSetup = { added: string[]; elsewhere: { event: string; url: string }[] };
 
@@ -19,6 +20,14 @@ export interface ShipStationSource {
   fetchResource(url: string): Promise<unknown>;
   /** Subscribe `url` to our events. One URL per event per account, so events pointing elsewhere are left alone. */
   ensureWebhooks(url: string): Promise<WebhookSetup>;
+  /** A pushed order by our key (`factory:<orders.id>`), or null when ShipStation has none. */
+  findOrder(externalShipmentId: string): Promise<{ shipmentId: string } | null>;
+  /** Create the order in the Lacey Factory store. Returns ShipStation's shipment id. */
+  createOrder(req: SsShipmentRequest): Promise<{ shipmentId: string }>;
+  /** Replace a pushed order's address, items and packages. */
+  updateOrder(shipmentId: string, req: SsShipmentRequest): Promise<void>;
+  /** Cancel a pushed order. One already gone (404) counts as canceled. */
+  cancelOrder(shipmentId: string): Promise<void>;
 }
 
 const notFound = (err: unknown) => err instanceof ShipStationError && err.status === 404;
@@ -74,6 +83,38 @@ export class LiveShipStationSource implements ShipStationSource {
       }
     }
     return out;
+  }
+
+  async findOrder(externalShipmentId: string) {
+    try {
+      const s = await this.api.getShipmentByExternalId(externalShipmentId);
+      return s?.shipment_id ? { shipmentId: s.shipment_id } : null;
+    } catch (err) {
+      if (notFound(err)) return null;
+      throw err;
+    }
+  }
+
+  async createOrder(req: SsShipmentRequest) {
+    const r = await this.api.createShipment(req);
+    const s = r.shipments?.[0];
+    const errors = (s?.errors ?? []).map((e) => e.message).filter(Boolean);
+    if (r.has_errors || errors.length || !s?.shipment_id) {
+      throw new ShipStationError(`ShipStation refused the order: ${errors.join("; ") || "no shipment id returned"}`, 400, false);
+    }
+    return { shipmentId: s.shipment_id };
+  }
+
+  async updateOrder(shipmentId: string, req: SsShipmentRequest) {
+    await this.api.updateShipment(shipmentId, req);
+  }
+
+  async cancelOrder(shipmentId: string) {
+    try {
+      await this.api.cancelShipment(shipmentId);
+    } catch (err) {
+      if (!notFound(err)) throw err;
+    }
   }
 }
 
@@ -133,7 +174,49 @@ export class FakeShipStationSource implements ShipStationSource {
   async ensureWebhooks(): Promise<WebhookSetup> {
     return { added: [], elsewhere: [] };
   }
+
+  // Pushed orders go to <dir>/pushed/<shipmentId>.json as { status, request }.
+  private pushedPath = (shipmentId: string) => path.join(this.dir, "pushed", `${shipmentId}.json`);
+
+  async pushed(): Promise<FakePushedOrder[]> {
+    let files: string[];
+    try {
+      files = await readdir(path.join(this.dir, "pushed"));
+    } catch {
+      return [];
+    }
+    return Promise.all(files.filter((f) => f.endsWith(".json")).map(async (f) => JSON.parse(await readFile(path.join(this.dir, "pushed", f), "utf8"))));
+  }
+
+  private async savePushed(o: FakePushedOrder) {
+    await mkdir(path.join(this.dir, "pushed"), { recursive: true });
+    await writeFile(this.pushedPath(o.shipmentId), JSON.stringify(o, null, 2));
+  }
+
+  async findOrder(externalShipmentId: string) {
+    const found = (await this.pushed()).find((o) => o.request.external_shipment_id === externalShipmentId);
+    return found ? { shipmentId: found.shipmentId } : null;
+  }
+
+  async createOrder(request: SsShipmentRequest) {
+    const shipmentId = `se-fake-${createHash("sha256").update(request.external_shipment_id).digest("hex").slice(0, 12)}`;
+    await this.savePushed({ shipmentId, status: "pending", request });
+    return { shipmentId };
+  }
+
+  async updateOrder(shipmentId: string, request: SsShipmentRequest) {
+    const found = (await this.pushed()).find((o) => o.shipmentId === shipmentId);
+    if (!found) throw new ShipStationError(`Fake ShipStation has no shipment ${shipmentId}`, 404, false);
+    await this.savePushed({ ...found, request });
+  }
+
+  async cancelOrder(shipmentId: string) {
+    const found = (await this.pushed()).find((o) => o.shipmentId === shipmentId);
+    if (found) await this.savePushed({ ...found, status: "cancelled" });
+  }
 }
+
+export type FakePushedOrder = { shipmentId: string; status: "pending" | "cancelled"; request: SsShipmentRequest };
 
 class MisconfiguredShipStationSource implements ShipStationSource {
   constructor(private message: string) {}
@@ -146,6 +229,10 @@ class MisconfiguredShipStationSource implements ShipStationSource {
   getLabelTracking = () => this.fail();
   fetchResource = () => this.fail();
   ensureWebhooks = () => this.fail();
+  findOrder = () => this.fail();
+  createOrder = () => this.fail();
+  updateOrder = () => this.fail();
+  cancelOrder = () => this.fail();
 }
 
 /** The source for the current SHIPSTATION_MODE, or null when ShipStation is off. */

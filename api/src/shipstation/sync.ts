@@ -6,6 +6,7 @@ import type { DB } from "../db/types";
 import { markSyncDone, markSyncStarted, syncState } from "../domain/orders";
 import {
   markShipped,
+  orderIdFromFactoryKey,
   rematchShipments,
   setTrackingByLabel,
   setTrackingByNumber,
@@ -28,7 +29,11 @@ export function shipmentValues(label: SsLabel, shipment: SsShipment | null, ship
     labelId: label.label_id,
     shipmentId: label.shipment_id ?? shipment?.shipment_id ?? null,
     orderSourceCode: shipment?.order_source_code ?? null,
-    externalOrderId: shipment?.external_order_id ?? label.external_order_id ?? null,
+    // Our own store's orders carry the factory key in external_shipment_id instead.
+    externalOrderId:
+      shipment?.external_order_id ??
+      label.external_order_id ??
+      (orderIdFromFactoryKey(shipment?.external_shipment_id) ? shipment!.external_shipment_id! : null),
     shipmentNumber: shipment?.shipment_number ?? label.external_shipment_id ?? shipment?.external_shipment_id ?? null,
     status: voided ? "voided" : label.status,
     carrierCode: label.carrier_code ?? null,
