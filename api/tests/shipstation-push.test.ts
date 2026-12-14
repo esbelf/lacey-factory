@@ -252,6 +252,53 @@ describe("pushing orders to the Lacey Factory store", () => {
     expect(ref1).toMatch(/^[\x20-\x7e]{1,35}$/);
   });
 
+  it("a failed update is retried as an update, never a second create", async () => {
+    const id = await shopifyOrder(1020, [["KM-1", 1]]);
+    await push();
+    await shopifyOrder(1020, [["KM-1", 1]], { address: { ...ADDRESS, address1: "2 New Rd" }, updated: "2026-12-10T13:00:00Z" });
+    const original = source.updateOrder.bind(source);
+    source.updateOrder = async () => {
+      throw new Error("ShipStation 503 on /v2/shipments/x");
+    };
+    expect(await push()).toMatchObject({ error: 1 });
+    const failed = await pushRow(id);
+    expect(failed).toMatchObject({ status: "error", ssShipmentId: expect.any(String) });
+
+    source.updateOrder = original;
+    expect(await push()).toMatchObject({ updated: 1, created: 0 });
+    const sent = await source.pushed();
+    expect(sent).toHaveLength(1);
+    expect(sent[0].request.ship_to.address_line1).toBe("2 New Rd");
+    expect(await pushRow(id)).toMatchObject({ status: "pushed", ssShipmentId: failed.ssShipmentId, problem: null });
+  });
+
+  it("an order canceled while its last update failed still cancels the ShipStation copy", async () => {
+    const id = await shopifyOrder(1021, [["KM-1", 1]]);
+    await push();
+    await shopifyOrder(1021, [["KM-1", 2]], { updated: "2026-12-10T13:00:00Z" });
+    source.updateOrder = async () => {
+      throw new Error("ShipStation 503");
+    };
+    await push();
+    await shopifyOrder(1021, [["KM-1", 2]], { status: "REFUNDED", updated: "2026-12-10T14:00:00Z" });
+    expect(await push()).toMatchObject({ canceled: 1 });
+    expect((await source.pushed())[0].status).toBe("cancelled");
+    expect((await pushRow(id)).status).toBe("canceled");
+  });
+
+  it("a pushed order whose address breaks keeps its copy, says why, and is still canceled with the order", async () => {
+    const id = await shopifyOrder(1022, [["KM-1", 1]]);
+    await push();
+    await shopifyOrder(1022, [["KM-1", 1]], { address: { ...ADDRESS, name: null }, updated: "2026-12-10T13:00:00Z" });
+    expect(await push()).toMatchObject({ problem: 1 });
+    expect(await pushRow(id)).toMatchObject({ status: "pushed", problem: "The ship-to address has no name or company." });
+    expect(await push()).toMatchObject({ problem: 1 }); // nothing new written
+
+    await shopifyOrder(1022, [["KM-1", 1]], { address: { ...ADDRESS, name: null }, status: "REFUNDED", updated: "2026-12-10T14:00:00Z" });
+    expect(await push()).toMatchObject({ canceled: 1 });
+    expect((await source.pushed())[0].status).toBe("cancelled");
+  });
+
   it("links a label bought for a Factory-store order back to the order", async () => {
     const id = await shopifyOrder(1011, [["KM-1", 1]]);
     const f = fakeLabel({ orderSourceCode: "api", externalOrderId: factoryKey(id), shipmentNumber: "#1011" });

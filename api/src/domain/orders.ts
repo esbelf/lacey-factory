@@ -116,7 +116,12 @@ export async function applyOrder(db: DB, orderId: string, actorOverride?: string
   const items = await db.select().from(orderItems).where(eq(orderItems.orderId, orderId));
   const want = wantedState(order.source, order.status, order.canceledAt);
 
+  let shipped: boolean | undefined;
+  const isShipped = async () => (shipped ??= await hasShipped(db, order));
+
   for (const item of items) {
+    // A shipped line that drops to 0 is a refund, like any other cut after shipping: the sale and stock stay.
+    if (want !== "canceled" && item.qtyOrdered < 1 && item.state === "recorded" && (await isShipped())) continue;
     if (want === "canceled" || item.qtyOrdered < 1) {
       if (item.saleId) {
         const [sale] = await db.select({ voidedAt: sales.voidedAt }).from(sales).where(eq(sales.id, item.saleId));
@@ -130,7 +135,7 @@ export async function applyOrder(db: DB, orderId: string, actorOverride?: string
       continue;
     }
     if (item.state === "recorded") {
-      await requantify(db, actor, order, item);
+      if (item.qtyRecorded != null && item.qtyRecorded !== item.qtyOrdered && !(await isShipped())) await requantify(db, actor, order, item);
       continue;
     }
 
@@ -182,22 +187,30 @@ async function hasShipped(db: DB, order: Order) {
  * Once the order has shipped, a change is a return or refund and stock stays as is.
  */
 async function requantify(db: DB, actor: string, order: Order, item: OrderItem) {
-  if (item.qtyRecorded == null || item.qtyRecorded === item.qtyOrdered || !item.saleId) return;
-  if (await hasShipped(db, order)) return;
-  const [old] = await db.select().from(sales).where(eq(sales.id, item.saleId));
-  if (!old || old.voidedAt) return;
-  const perUnit = old.qty / item.qtyRecorded;
-  await voidSale(db, actor, old.id);
-  await releaseSaleRef(db, old.id);
-  const { sale } = await recordSale(db, actor, {
-    productId: old.productId,
-    qty: item.qtyOrdered * perUnit,
-    soldOn: old.soldOn,
-    source: order.source,
-    externalRef: saleRef(order, item),
-    note: saleNote(order),
-  });
-  await setItem(db, item.id, { saleId: sale.id, qtyRecorded: item.qtyOrdered });
+  const recorded = item.qtyRecorded;
+  if (recorded == null || !item.saleId) return;
+  try {
+    // All or nothing: if the new sale can't be recorded, the old one stays as it was and a later sync tries again.
+    await db.transaction(async (tx) => {
+      const [old] = await tx.select().from(sales).where(eq(sales.id, item.saleId!)).for("update");
+      if (!old || old.voidedAt) return;
+      const perUnit = old.qty / recorded;
+      await voidSale(tx, actor, old.id);
+      await releaseSaleRef(tx, old.id);
+      const { sale } = await recordSale(tx, actor, {
+        productId: old.productId,
+        qty: item.qtyOrdered * perUnit,
+        soldOn: old.soldOn,
+        source: order.source,
+        externalRef: saleRef(order, item),
+        note: saleNote(order),
+      });
+      await tx.update(orderItems).set({ saleId: sale.id, qtyRecorded: item.qtyOrdered, problem: null }).where(eq(orderItems.id, item.id));
+    });
+  } catch (err) {
+    if (!(err instanceof UserError)) throw err;
+    await setItem(db, item.id, { problem: `Quantity changed to ${item.qtyOrdered}, but the sale couldn't be recorded again: ${err.message}` });
+  }
 }
 
 /**

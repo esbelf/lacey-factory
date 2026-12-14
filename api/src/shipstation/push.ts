@@ -186,13 +186,23 @@ async function cancelPush(db: DB | Tx, source: ShipStationSource, orderId: strin
 async function pushOne(db: DB | Tx, source: ShipStationSource, cfg: PushConfig, o: Candidate, plan: ReturnType<typeof planPackages> | undefined): Promise<PushOutcome> {
   const push = o.push;
   const canceled = wantedState(o.source, o.status, o.canceledAt) === "canceled";
+  // Whether ShipStation has a live copy, whatever the last attempt's status: a failed update or a
+  // later problem must keep targeting that copy (update or cancel it), never create a second one.
+  const remote = push?.ssShipmentId && push.status !== "canceled" ? push : null;
+
+  /** Can't send the latest version: keep the copy we have (if any) and say why. */
+  const flag = async (problem: string, packages: PushPackage[] | null): Promise<PushOutcome> => {
+    if (push?.problem === problem && (remote || push.status === "problem")) return "problem"; // already said
+    await savePush(db, o.id, remote ? { status: remote.status, mode: remote.mode, problem } : { status: "problem", mode: cfg.mode, problem, packages });
+    return "problem";
+  };
 
   if (!o.toShip) {
-    if (push?.status === "pushed" && (canceled || push.mode === "shadow")) {
+    if (remote && (canceled || remote.mode === "shadow")) {
       // Canceled, or (in the trial) shipped through the old store connection.
-      return cancelPush(db, source, o.id, push);
+      return cancelPush(db, source, o.id, remote);
     }
-    if (push && (push.status === "problem" || push.status === "error")) {
+    if (!remote && push && (push.status === "problem" || push.status === "error")) {
       await db.delete(shipstationPushes).where(eq(shipstationPushes.orderId, o.id));
       return "cleared";
     }
@@ -200,73 +210,51 @@ async function pushOne(db: DB | Tx, source: ShipStationSource, cfg: PushConfig, 
   }
 
   if (!plan || plan.kind === "skip") {
-    // Nothing of ours to ship any more (SKU now "not a factory product", switched to pickup): take it back out.
-    if (push?.status === "pushed") return cancelPush(db, source, o.id, push);
+    // Nothing of ours to ship any more (switched to pickup, say): take it back out.
+    if (remote) return cancelPush(db, source, o.id, remote);
     if (push) await db.delete(shipstationPushes).where(eq(shipstationPushes.orderId, o.id));
     return "skipped";
   }
-  if (plan.kind === "problem") {
-    if (push?.status === "pushed") {
-      // Already in ShipStation: leave it as last sent, but say on the order page why it isn't updated.
-      if (push.problem !== plan.problem) await savePush(db, o.id, { status: "pushed", mode: push.mode, problem: plan.problem });
-      return "problem";
-    }
-    if (push?.status !== "problem" || push.problem !== plan.problem) {
-      await savePush(db, o.id, { status: "problem", mode: cfg.mode, problem: plan.problem, packages: null });
-    }
-    return "problem";
-  }
+  if (plan.kind === "problem") return flag(plan.problem, null);
 
   const req = buildRequest({ id: o.id, number: o.orderName ?? o.externalId, shippingAddress: o.shippingAddress, currency: o.currency }, plan.packages, cfg);
-  if ("problem" in req) {
-    if (push?.status !== "problem" || push.problem !== req.problem) {
-      await savePush(db, o.id, { status: "problem", mode: cfg.mode, problem: req.problem, packages: plan.packages });
-    }
-    return "problem";
-  }
+  if ("problem" in req) return flag(req.problem, plan.packages);
   const hash = requestHash(req);
+  const sent = (ssShipmentId: string) => ({
+    status: "pushed" as const,
+    mode: cfg.mode,
+    ssShipmentId,
+    packages: plan.packages,
+    requestHash: hash,
+    pushedAt: new Date(),
+    canceledAt: null,
+    problem: null,
+  });
   try {
-    if (push?.status === "pushed" && push.ssShipmentId) {
-      if (push.requestHash === hash) {
+    if (remote) {
+      if (remote.status === "pushed" && remote.requestHash === hash) {
         // Back to what we last sent (e.g. a line fixed): just drop the old message.
-        if (push.problem) await savePush(db, o.id, { status: "pushed", mode: push.mode, problem: null });
+        if (remote.problem) await savePush(db, o.id, { status: "pushed", mode: remote.mode, problem: null });
         return "unchanged";
       }
-      await source.updateOrder(push.ssShipmentId, req);
-      await savePush(db, o.id, { status: "pushed", mode: cfg.mode, packages: plan.packages, requestHash: hash, pushedAt: new Date(), problem: null });
+      await source.updateOrder(remote.ssShipmentId!, req);
+      await savePush(db, o.id, sent(remote.ssShipmentId!));
       return "updated";
     }
     // A create whose reply was lost (timeout, 5xx) may still have made the order: find it before making another.
-    const existing = push?.ssShipmentId ? null : await source.findOrder(req.external_shipment_id);
+    const existing = await source.findOrder(req.external_shipment_id);
     if (existing) {
       await source.updateOrder(existing.shipmentId, req);
-      await savePush(db, o.id, {
-        status: "pushed",
-        mode: cfg.mode,
-        ssShipmentId: existing.shipmentId,
-        packages: plan.packages,
-        requestHash: hash,
-        pushedAt: new Date(),
-        canceledAt: null,
-        problem: null,
-      });
+      await savePush(db, o.id, sent(existing.shipmentId));
       return "updated";
     }
     const { shipmentId } = await source.createOrder(req);
-    await savePush(db, o.id, {
-      status: "pushed",
-      mode: cfg.mode,
-      ssShipmentId: shipmentId,
-      packages: plan.packages,
-      requestHash: hash,
-      pushedAt: new Date(),
-      canceledAt: null,
-      problem: null,
-    });
+    await savePush(db, o.id, sent(shipmentId));
     return "created";
   } catch (err) {
+    // ss_shipment_id is left as it was, so a failed update is retried as an update next sweep.
     const message = err instanceof Error ? err.message : String(err);
-    await savePush(db, o.id, { status: "error", mode: cfg.mode, problem: message.slice(0, 1000), packages: plan.packages });
+    await savePush(db, o.id, { status: "error", mode: cfg.mode, problem: message.slice(0, 1000), ...(remote ? {} : { packages: plan.packages }) });
     return "error";
   }
 }

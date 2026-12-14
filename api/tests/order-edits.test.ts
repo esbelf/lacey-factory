@@ -148,6 +148,16 @@ describe("after shipping", () => {
     expect(await polesUsed()).toBe(6);
   });
 
+  it("a shipped line that drops to 0 is a refund too: the sale and stock stay", async () => {
+    await product("KM-1");
+    const o = order(2);
+    await ingestOrder(db, o);
+    await ingestOrder(db, edited(o, 0, { displayFulfillmentStatus: "FULFILLED", displayFinancialStatus: "PARTIALLY_REFUNDED" }));
+    expect((await line(o)).item).toMatchObject({ state: "recorded", qtyOrdered: 0, qtyRecorded: 2 });
+    expect((await liveSales())[0].qty).toBe(2);
+    expect(await polesUsed()).toBe(4);
+  });
+
   it("a ShipStation label counts as shipped too", async () => {
     await product("KM-1");
     const o = order(3);
@@ -156,5 +166,32 @@ describe("after shipping", () => {
     await db.insert(schema.shipments).values({ labelId: "se-l1", orderId: ord.id, status: "completed", cost: 10, raw: {} });
     await ingestOrder(db, edited(o, 1));
     expect((await liveSales())[0].qty).toBe(3);
+  });
+});
+
+describe("re-recording is all or nothing", () => {
+  it("if the new sale can't be recorded, the old one stays and a later sync finishes the job", async () => {
+    const id = await product("KM-1");
+    const o = order(3);
+    await ingestOrder(db, o);
+    const before = await line(o);
+
+    // The recipe is taken away, so a new sale can't be recorded.
+    await db.delete(schema.productSteel).where(eq(schema.productSteel.productId, id));
+    const cut = edited(o, 2);
+    await ingestOrder(db, cut);
+    const stuck = await line(o);
+    expect(stuck.item).toMatchObject({ state: "recorded", saleId: before.item.saleId, qtyRecorded: 3 });
+    expect(stuck.item.problem).toMatch(/Quantity changed to 2, but the sale couldn't be recorded again: .*no recipe/);
+    const [old] = await db.select().from(schema.sales).where(eq(schema.sales.id, before.item.saleId!));
+    expect(old).toMatchObject({ voidedAt: null, qty: 3, externalRef: `shopify:${o.id}:${o.lineItems.nodes[0].id}` });
+    expect(await polesUsed()).toBe(6);
+
+    // Recipe back; the next time the order comes through (same copy), it's re-recorded.
+    await db.insert(schema.productSteel).values({ productId: id, steelItemId: pole, qty: 2 });
+    await ingestOrder(db, cut);
+    expect((await line(o)).item).toMatchObject({ qtyRecorded: 2, problem: null });
+    expect((await liveSales()).map((x) => x.qty)).toEqual([2]);
+    expect(await polesUsed()).toBe(4);
   });
 });
