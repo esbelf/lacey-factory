@@ -85,7 +85,7 @@ export function formatDateTime(iso: string | null | undefined) {
   });
 }
 
-/** Link an Amazon or Shopify SKU to a product, or mark it as not one of ours. */
+/** Link an Amazon, Shopify or dealer SKU to a product, or mark it as not one of ours. */
 export function SkuLinkForm({
   products,
   sku,
@@ -107,6 +107,7 @@ export function SkuLinkForm({
           <Select name="source" defaultValue="amazon" className="w-32">
             <option value="amazon">Amazon</option>
             <option value="shopify">Shopify</option>
+            <option value="dealer">Dealer</option>
           </Select>
         </Field>
       )}

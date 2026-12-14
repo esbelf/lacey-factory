@@ -4,7 +4,7 @@ import { CHANNEL_LABEL, SkuLinkForm } from "./orders-ui";
 import { SectionHeader } from "./settings-ui";
 import { Empty } from "./ui";
 
-/** Settings → Channel SKUs: which product each Amazon or Shopify SKU is. */
+/** Settings → Channel SKUs: which product each Amazon, Shopify or dealer SKU is. */
 export function ChannelSkusCard({ skus, products }: { skus: ChannelSkuRow[]; products: Product[] }) {
   return (
     <>
