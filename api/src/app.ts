@@ -107,7 +107,7 @@ const PUBLIC_PATHS = new Set([
   "/api/webhooks/dealers",
 ]);
 
-const saleSource = z.enum(["amazon", "shopify"], { message: "Pick Amazon or Shopify." });
+const saleSource = z.enum(["amazon", "shopify", "dealer"], { message: "Pick Amazon, Shopify or Dealer." });
 
 const reviewLines = z.preprocess(
   (v) => (typeof v === "string" ? JSON.parse(v || "[]") : v),
