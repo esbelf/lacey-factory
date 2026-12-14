@@ -19,7 +19,7 @@ import { loadCatalog } from "../src/domain/catalog";
 import { fakeOrder } from "../src/amazon/fake-orders";
 import { FakeOrderSource, type OrderSource } from "../src/amazon/order-source";
 import { saveSupplier } from "../src/domain/invoices";
-import { getOrder, mapSku, saveOrder } from "../src/domain/orders";
+import { applyOrder, getOrder, mapSku, saveOrder } from "../src/domain/orders";
 import { fakeLabel } from "../src/shipstation/fake-labels";
 import { FakeShipStationSource, type ShipStationSource } from "../src/shipstation/source";
 import { fakeShopifyOrder, SAMPLE_CUSTOMERS } from "../src/shopify/fake-orders";
@@ -28,7 +28,7 @@ import { addSupplierSteelProduct, createSteelItem } from "../src/domain/steel";
 import { FakeMailSource, type FakeEmail } from "../src/email/mail-source";
 import { createActivities } from "../src/temporal/activities";
 import type { DocumentReader } from "../src/temporal/extract";
-import { mailboxWorkflowId, shipstationEventWorkflowId, shopifyOrderWorkflowId, SIGNALS, WORKFLOWS } from "../src/temporal/names";
+import { mailboxWorkflowId, shipstationEventWorkflowId, shipstationPushOrderId, shopifyOrderWorkflowId, SIGNALS, WORKFLOWS } from "../src/temporal/names";
 import { hanesPackingList } from "./fixtures/hanes-extraction";
 import { steelInvoice } from "./fixtures/steel-extraction";
 
@@ -383,5 +383,94 @@ describe("ShipStation shipments", () => {
     expect(await getOrder(db, id)).toMatchObject({ shippingCost: 25.5 });
     const [sync] = await db.select().from(schema.channelSync).where(eq(schema.channelSync.source, "shipstation"));
     expect(sync).toMatchObject({ lastError: null });
+  }, 120_000);
+});
+
+describe("ShipStation push", () => {
+  const savedEnv = { ...process.env };
+  afterAll(() => {
+    process.env = savedEnv;
+  });
+
+  it("Send to ShipStation pushes one order through the workflow; without a store id it fails at once", async () => {
+    const dir = path.join(inbox, "..", "shipstation-push");
+    await mkdir(dir, { recursive: true });
+    const source = new FakeShipStationSource(dir);
+    const [p] = await db.insert(schema.products).values({ name: "Push test mat", productLine: "LakeMat", sku: "PUSH-1", shipWeightLb: 12 }).returning();
+    const [pole] = await db.insert(schema.steelItems).values({ name: "Push test pole", kind: "steel" }).returning();
+    const [box] = await db.insert(schema.steelItems).values({ name: "Push test box", kind: "box", lengthIn: 30, widthIn: 10, heightIn: 6 }).returning();
+    await db.insert(schema.productSteel).values([
+      { productId: p.id, steelItemId: pole.id, qty: 1 },
+      { productId: p.id, steelItemId: box.id, qty: 1 },
+    ]);
+    await mapSku(db, ACCOUNT, { source: "shopify", sku: "PUSH-1", productId: p.id, qtyPerUnit: 1 });
+    const { id } = await saveOrder(db, {
+      order: {
+        source: "shopify",
+        externalId: "gid://shopify/Order/88001",
+        orderName: "#8801",
+        status: "PAID",
+        currency: "USD",
+        purchasedAt: new Date(),
+        lastUpdatedAt: new Date(),
+        shippingAddress: {
+          name: "Pat Walsh",
+          company: null,
+          address1: "123 Lakeshore Dr",
+          address2: null,
+          city: "Traverse City",
+          province: "Michigan",
+          provinceCode: "MI",
+          zip: "49684",
+          country: "United States",
+          countryCode: "US",
+          phone: null,
+        },
+        raw: {},
+      },
+      items: [{ externalItemId: "1", sku: "PUSH-1", title: "Push test mat", qtyOrdered: 2, raw: {} }],
+    });
+    await applyOrder(db, id);
+
+    process.env.SHIPSTATION_PUSH = "shadow";
+    delete process.env.SHIPSTATION_FACTORY_STORE_ID;
+    await withWorker(
+      async () => {
+        // A missing store id is a setup mistake: the run fails without retrying for minutes.
+        await expect(
+          env.client.workflow.execute(WORKFLOWS.shipstationPush, {
+            workflowId: `${shipstationPushOrderId(id)}-nostore`,
+            taskQueue: "test",
+            args: [{ orderIds: [id] }],
+          }),
+        ).rejects.toThrow();
+
+        process.env.SHIPSTATION_FACTORY_STORE_ID = "store-wf";
+        const r = await env.client.workflow.execute(WORKFLOWS.shipstationPush, {
+          workflowId: shipstationPushOrderId(id),
+          taskQueue: "test",
+          args: [{ orderIds: [id] }],
+        });
+        expect(r).toMatchObject({ created: 1 });
+
+        // Off: the run does nothing (the schedule is also removed by the worker).
+        process.env.SHIPSTATION_PUSH = "off";
+        const off = await env.client.workflow.execute(WORKFLOWS.shipstationPush, {
+          workflowId: `${shipstationPushOrderId(id)}-off`,
+          taskQueue: "test",
+          args: [{ orderIds: [id] }],
+        });
+        expect(off).toBeNull();
+      },
+      null,
+      null,
+      source,
+    );
+
+    const [sent] = await source.pushed();
+    expect(sent.request).toMatchObject({ store_id: "store-wf", shipment_number: "#8801" });
+    expect(sent.request.packages).toHaveLength(2);
+    const [row] = await db.select().from(schema.shipstationPushes).where(eq(schema.shipstationPushes.orderId, id));
+    expect(row).toMatchObject({ status: "pushed", mode: "shadow" });
   }, 120_000);
 });

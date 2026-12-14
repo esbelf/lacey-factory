@@ -622,6 +622,7 @@ export function createApp(deps: AppDeps) {
     })
     .post("/orders/:id/shipstation-push", need("orders"), async (c) => {
       const orderId = param(c, "id");
+      if (!(await ord.findOrderById(c.var.db, orderId))) throw new HTTPException(404, { message: "Order not found." });
       if (shipstationPushConfig().mode === "off") throw new UserError("Sending to ShipStation is off. Set SHIPSTATION_PUSH in .env.");
       if (shipstationConfig().mode === "off") throw new UserError("ShipStation is off. Set SHIPSTATION_MODE in .env.");
       const r = await deps.startShipStationPush(orderId);

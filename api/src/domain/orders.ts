@@ -88,6 +88,12 @@ export async function saveOrder(db: DB, n: NormalizedOrder): Promise<{ id: strin
   });
 }
 
+/** Whether an order exists (routes that act on one). */
+export async function findOrderById(db: DB, id: string) {
+  const [o] = await db.select({ id: orders.id }).from(orders).where(eq(orders.id, id));
+  return o ?? null;
+}
+
 /** Saved copy of an order, for skipping unchanged ones during sync. */
 export async function findOrder(db: DB, source: SaleSource, externalId: string) {
   const [o] = await db

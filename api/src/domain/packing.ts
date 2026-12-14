@@ -61,7 +61,8 @@ export function planPackages(o: PackingOrder): PackingPlan {
       continue;
     }
     const b = p.box;
-    if (!b || b.lengthIn == null || b.widthIn == null || b.heightIn == null || p.shipWeightLb == null || p.shipWeightLb <= 0) {
+    const positive = (n: number | null): n is number => n != null && n > 0;
+    if (!b || !positive(b.lengthIn) || !positive(b.widthIn) || !positive(b.heightIn) || !positive(p.shipWeightLb)) {
       missing.add(p.name);
       continue;
     }

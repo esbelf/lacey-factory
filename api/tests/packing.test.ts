@@ -1,11 +1,30 @@
 // How orders are packed for ShipStation: one box per product unit, in the product's box.
 import { describe, expect, it } from "vitest";
 
+import type { Address } from "../src/db/schema";
 import { type PackingLine, type PackingProduct, planPackages } from "../src/domain/packing";
+import { buildRequest } from "../src/shipstation/push";
 
-const box = (name: string, l: number, w: number, h: number) => ({ name, lengthIn: l, widthIn: w, heightIn: h });
-const lakeMat: PackingProduct = { id: "p1", name: "LakeMat 10x20", sku: "LM 1020", shipWeightLb: 38, box: box("LAKEMAT BOX", 48, 12, 12) };
-const kayak: PackingProduct = { id: "p2", name: "Kayak Mat", sku: "KM", shipWeightLb: 9.5, box: box("DOCKMAT BOX", 30, 10, 6) };
+const box = (name: string, l: number, w: number, h: number) => ({
+  name,
+  lengthIn: l,
+  widthIn: w,
+  heightIn: h,
+});
+const lakeMat: PackingProduct = {
+  id: "p1",
+  name: "LakeMat 10x20",
+  sku: "LM 1020",
+  shipWeightLb: 38,
+  box: box("LAKEMAT BOX", 48, 12, 12),
+};
+const kayak: PackingProduct = {
+  id: "p2",
+  name: "Kayak Mat",
+  sku: "KM",
+  shipWeightLb: 9.5,
+  box: box("DOCKMAT BOX", 30, 10, 6),
+};
 const line = (product: PackingProduct | null, units: number, state: PackingLine["state"] = "recorded"): PackingLine => ({
   state,
   sku: product?.sku ?? "X",
@@ -26,8 +45,17 @@ describe("planPackages", () => {
     if (plan.kind !== "packages") return;
     expect(plan.packages).toHaveLength(3);
     expect(plan.packages.map((p) => p.productName)).toEqual(["LakeMat 10x20", "LakeMat 10x20", "Kayak Mat"]);
-    expect(plan.packages[0]).toMatchObject({ boxName: "LAKEMAT BOX", lengthIn: 48, widthIn: 12, heightIn: 12, weightLb: 38 });
-    expect(plan.packages[2]).toMatchObject({ boxName: "DOCKMAT BOX", weightLb: 9.5 });
+    expect(plan.packages[0]).toMatchObject({
+      boxName: "LAKEMAT BOX",
+      lengthIn: 48,
+      widthIn: 12,
+      heightIn: 12,
+      weightLb: 38,
+    });
+    expect(plan.packages[2]).toMatchObject({
+      boxName: "DOCKMAT BOX",
+      weightLb: 9.5,
+    });
   });
 
   it("leaves out lines that aren't factory products or were canceled", () => {
@@ -43,14 +71,91 @@ describe("planPackages", () => {
   it("asks for a box size and ship weight when one is missing", () => {
     const noBox = { ...lakeMat, box: null };
     const noWeight = { ...kayak, shipWeightLb: null };
-    const noSize = { ...lakeMat, id: "p3", name: "MuckMat", box: { ...lakeMat.box!, heightIn: null } };
+    const noSize = {
+      ...lakeMat,
+      id: "p3",
+      name: "MuckMat",
+      box: { ...lakeMat.box!, heightIn: null },
+    };
     const plan = planPackages(order([line(noBox, 1), line(noWeight, 1), line(noSize, 1)]));
-    expect(plan).toEqual({ kind: "problem", problem: "Set a box with its size and a ship weight for LakeMat 10x20, Kayak Mat, MuckMat." });
+    expect(plan).toEqual({
+      kind: "problem",
+      problem: "Set a box with its size and a ship weight for LakeMat 10x20, Kayak Mat, MuckMat.",
+    });
+  });
+
+  it("treats a zero box size or zero weight as missing, not as a real size", () => {
+    const flatBox = { ...lakeMat, box: box("BROKEN BOX", 48, 0, 12) };
+    const noWeight = { ...kayak, shipWeightLb: 0 };
+    expect(planPackages(order([line(flatBox, 1)]))).toMatchObject({
+      kind: "problem",
+      problem: expect.stringMatching(/LakeMat 10x20/),
+    });
+    expect(planPackages(order([line(noWeight, 1)]))).toMatchObject({
+      kind: "problem",
+      problem: expect.stringMatching(/Kayak Mat/),
+    });
   });
 
   it("skips pickups, Amazon FBA and orders with nothing of ours", () => {
     expect(planPackages(order([line(lakeMat, 1)], { shipServiceLevel: "Pickup" }))).toMatchObject({ kind: "skip" });
     expect(planPackages(order([line(lakeMat, 1)], { fulfillmentChannel: "AFN" }))).toMatchObject({ kind: "skip" });
-    expect(planPackages(order([line(null, 1, "ignored")]))).toMatchObject({ kind: "skip" });
+    expect(planPackages(order([line(null, 1, "ignored")]))).toMatchObject({
+      kind: "skip",
+    });
+  });
+});
+
+describe("buildRequest addresses", () => {
+  const pkg = {
+    productId: "p1",
+    productName: "Kayak Mat",
+    sku: "KM",
+    boxName: "B",
+    lengthIn: 1,
+    widthIn: 1,
+    heightIn: 1,
+    weightLb: 1,
+  };
+  const addr = (a: Partial<Address>): Address => ({
+    name: null,
+    company: null,
+    address1: "1 Dock St",
+    address2: null,
+    city: "Holland",
+    province: null,
+    provinceCode: "MI",
+    zip: "49423",
+    country: null,
+    countryCode: "US",
+    phone: null,
+    ...a,
+  });
+  const build = (a: Address | null) =>
+    buildRequest({ id: "o1", number: "#1", shippingAddress: a }, [pkg], {
+      mode: "live",
+      storeId: "s",
+    });
+
+  it("ships to the company when there's no name, and refuses neither", () => {
+    expect(build(addr({ company: "Lakeside Docks" }))).toMatchObject({
+      ship_to: { name: "Lakeside Docks" },
+    });
+    expect(build(addr({ name: "  ", company: null }))).toEqual({
+      problem: "The ship-to address has no name or company.",
+    });
+  });
+
+  it("needs a street, city, zip and country", () => {
+    expect(build(null)).toMatchObject({
+      problem: expect.stringMatching(/No full ship-to address/),
+    });
+    expect(build(addr({ name: "Pat", zip: null }))).toMatchObject({
+      problem: expect.stringMatching(/No full ship-to address/),
+    });
+  });
+
+  it("live mode has no trial tag", () => {
+    expect(build(addr({ name: "Pat" }))).not.toHaveProperty("tags");
   });
 });

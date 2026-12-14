@@ -34,8 +34,10 @@ function shipTo(a: Address | null): SsAddress | { problem: string } {
   if (!a?.address1 || !a.city || !a.zip || !a.countryCode) {
     return { problem: "No full ship-to address on this order (Amazon only shares street addresses with the restricted-data role)." };
   }
+  const name = a.name?.trim() || a.company?.trim();
+  if (!name) return { problem: "The ship-to address has no name or company." };
   return {
-    name: a.name ?? a.company ?? "",
+    name,
     phone: a.phone ?? "",
     company_name: a.company,
     address_line1: a.address1,
@@ -136,24 +138,28 @@ async function savePush(db: DB | Tx, orderId: string, values: Partial<typeof shi
   await db.insert(shipstationPushes).values({ orderId, ...row }).onConflictDoUpdate({ target: shipstationPushes.orderId, set: row });
 }
 
+/** Cancel a pushed order in ShipStation. A failure keeps it "pushed" so the next sweep tries again. */
+async function cancelPush(db: DB | Tx, source: ShipStationSource, orderId: string, push: typeof shipstationPushes.$inferSelect): Promise<PushOutcome> {
+  try {
+    if (push.ssShipmentId) await source.cancelOrder(push.ssShipmentId);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    await savePush(db, orderId, { status: "pushed", mode: push.mode, problem: `Couldn't cancel in ShipStation: ${message}`.slice(0, 1000) });
+    return "error";
+  }
+  await savePush(db, orderId, { status: "canceled", mode: push.mode, canceledAt: new Date(), problem: null });
+  return "canceled";
+}
+
 /** Bring one order's ShipStation copy in line with the order. */
 async function pushOne(db: DB | Tx, source: ShipStationSource, cfg: PushConfig, o: Candidate, plan: ReturnType<typeof planPackages> | undefined): Promise<PushOutcome> {
   const push = o.push;
   const canceled = wantedState(o.source, o.status, o.canceledAt) === "canceled";
 
   if (!o.toShip) {
-    if (push?.status === "pushed" && push.ssShipmentId && (canceled || push.mode === "shadow")) {
+    if (push?.status === "pushed" && (canceled || push.mode === "shadow")) {
       // Canceled, or (in the trial) shipped through the old store connection.
-      try {
-        await source.cancelOrder(push.ssShipmentId);
-      } catch (err) {
-        // Stays "pushed" so the next sweep tries the cancel again; the message shows on the order page.
-        const message = err instanceof Error ? err.message : String(err);
-        await savePush(db, o.id, { status: "pushed", mode: push.mode, problem: `Couldn't cancel in ShipStation: ${message}`.slice(0, 1000) });
-        return "error";
-      }
-      await savePush(db, o.id, { status: "canceled", mode: push.mode, canceledAt: new Date(), problem: null });
-      return "canceled";
+      return cancelPush(db, source, o.id, push);
     }
     if (push && (push.status === "problem" || push.status === "error")) {
       await db.delete(shipstationPushes).where(eq(shipstationPushes.orderId, o.id));
@@ -163,11 +169,17 @@ async function pushOne(db: DB | Tx, source: ShipStationSource, cfg: PushConfig, 
   }
 
   if (!plan || plan.kind === "skip") {
-    if (push && push.status !== "pushed") await db.delete(shipstationPushes).where(eq(shipstationPushes.orderId, o.id));
+    // Nothing of ours to ship any more (SKU now "not a factory product", switched to pickup): take it back out.
+    if (push?.status === "pushed") return cancelPush(db, source, o.id, push);
+    if (push) await db.delete(shipstationPushes).where(eq(shipstationPushes.orderId, o.id));
     return "skipped";
   }
   if (plan.kind === "problem") {
-    if (push?.status === "pushed") return "unchanged"; // already in ShipStation; leave it as last sent
+    if (push?.status === "pushed") {
+      // Already in ShipStation: leave it as last sent, but say on the order page why it isn't updated.
+      if (push.problem !== plan.problem) await savePush(db, o.id, { status: "pushed", mode: push.mode, problem: plan.problem });
+      return "problem";
+    }
     if (push?.status !== "problem" || push.problem !== plan.problem) {
       await savePush(db, o.id, { status: "problem", mode: cfg.mode, problem: plan.problem, packages: null });
     }
@@ -184,7 +196,11 @@ async function pushOne(db: DB | Tx, source: ShipStationSource, cfg: PushConfig, 
   const hash = requestHash(req);
   try {
     if (push?.status === "pushed" && push.ssShipmentId) {
-      if (push.requestHash === hash) return "unchanged";
+      if (push.requestHash === hash) {
+        // Back to what we last sent (e.g. a line fixed): just drop the old message.
+        if (push.problem) await savePush(db, o.id, { status: "pushed", mode: push.mode, problem: null });
+        return "unchanged";
+      }
       await source.updateOrder(push.ssShipmentId, req);
       await savePush(db, o.id, { status: "pushed", mode: cfg.mode, packages: plan.packages, requestHash: hash, pushedAt: new Date(), problem: null });
       return "updated";
@@ -256,7 +272,10 @@ export async function pushOrders(
 
 /** Where the sweep starts: SHIPSTATION_PUSH_SINCE, else 30 days back. */
 export function pushSince(sinceSetting: string | undefined, now = new Date()): Date {
-  return sinceSetting ? new Date(sinceSetting) : new Date(now.getTime() - 30 * 86_400_000);
+  if (!sinceSetting) return new Date(now.getTime() - 30 * 86_400_000);
+  const d = new Date(sinceSetting);
+  if (Number.isNaN(d.getTime())) throw new Error(`SHIPSTATION_PUSH_SINCE "${sinceSetting}" isn't a date (use YYYY-MM-DD).`);
+  return d;
 }
 
 /** One order's push, for its order page. */
