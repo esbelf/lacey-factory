@@ -104,6 +104,7 @@ export function fakeShopifyOrder(input: {
           title: i.title ?? `LakeMat ${i.sku ?? "item"}`,
           variantTitle: null,
           quantity: i.qty,
+          currentQuantity: i.qty,
           vendor: "LakeMat",
           originalTotalSet: money(line),
           totalDiscountSet: money(0),

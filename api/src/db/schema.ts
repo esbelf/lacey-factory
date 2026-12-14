@@ -220,6 +220,8 @@ export const products = pgTable(
     sku: text("sku"),
     /** Packed weight with its box, in pounds. */
     shipWeightLb: numeric("ship_weight_lb", { precision: 7, scale: 2, mode: "number" }),
+    /** Harmonized (HS) tariff code for customs, e.g. 6306.90; needed to ship across a border. */
+    hsCode: text("hs_code"),
     /** Sewing cost per product when its pieces were sewn in-house / at Summit. */
     sewCostInHouse: money("sew_cost_in_house"),
     sewCostSummit: money("sew_cost_summit"),
@@ -702,6 +704,8 @@ export const orderItems = pgTable(
     problem: text("problem"),
     productId: uuid("product_id").references(() => products.id),
     saleId: uuid("sale_id").references(() => sales.id),
+    /** qty_ordered when its sale was recorded: a later change (an order edit before shipping) re-records the sale. */
+    qtyRecorded: integer("qty_recorded"),
   },
   (t) => [
     uniqueIndex("order_items_external_unique").on(t.orderId, t.externalItemId),
@@ -804,6 +808,9 @@ export type PushPackage = {
   widthIn: number;
   heightIn: number;
   weightLb: number;
+  /** Customs: HS tariff code, and what one unit sold for (order currency, after discounts). */
+  hsCode: string | null;
+  unitValue: number | null;
 };
 
 /**

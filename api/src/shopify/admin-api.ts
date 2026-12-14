@@ -31,7 +31,7 @@ export const ORDER_FIELDS = `
   billingAddress { ${ADDRESS} }
   lineItems(first: 50) {
     nodes {
-      id sku name title variantTitle quantity vendor
+      id sku name title variantTitle quantity currentQuantity vendor
       originalTotalSet { ${MONEY} } totalDiscountSet { ${MONEY} }
       taxLines { ${TAX} }
     }

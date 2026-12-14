@@ -92,6 +92,18 @@ export type SsPackageRequest = {
   dimensions: { length: number; width: number; height: number; unit: "inch" };
   /** Printed on the label: which product is in this box. */
   label_messages: { reference1: string; reference2: string; reference3?: string };
+  /** Customs lines for this box (cross-border only). */
+  products?: SsCustomsProduct[];
+};
+
+export type SsCustomsProduct = {
+  description: string;
+  quantity: number;
+  value: { currency: string; amount: number };
+  weight: { value: number; unit: "pound" };
+  harmonized_tariff_code: string;
+  country_of_origin: string;
+  sku: string | null;
 };
 
 export type SsShipmentRequest = {
@@ -107,6 +119,8 @@ export type SsShipmentRequest = {
   items: { name: string; sku: string | null; quantity: number }[];
   packages: SsPackageRequest[];
   tags?: { name: string }[];
+  /** Cross-border only: what's inside and what happens if it can't be delivered. */
+  customs?: { contents: "merchandise"; non_delivery: "return_to_sender" };
 };
 
 export type SsCreateShipmentsResponse = {

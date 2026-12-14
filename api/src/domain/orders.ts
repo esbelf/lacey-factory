@@ -3,13 +3,13 @@
 // and a cancel undoes it. Everything here is safe to run again.
 import { todayInMichigan } from "@lacey-factory/shared/feet";
 import { sumMoney } from "@lacey-factory/shared/money";
-import { and, desc, eq, ilike, inArray, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 
 import { channelSkus, channelSync, customers, orderItems, orders, products, sales, shipments, type SyncSource } from "../db/schema";
 import type { DB } from "../db/types";
 import { type CustomerInput, matchCustomer } from "./customers";
 import { UserError } from "./errors";
-import { recordSale, type SaleSource, voidSale } from "./sales";
+import { recordSale, releaseSaleRef, type SaleSource, voidSale } from "./sales";
 import { linkWaitingShipments, shipmentsForOrder, shippingForOrders } from "./shipments";
 
 export type Order = typeof orders.$inferSelect;
@@ -129,7 +129,10 @@ export async function applyOrder(db: DB, orderId: string, actorOverride?: string
       if (item.state !== "waiting" && item.state !== "recorded") await setItem(db, item.id, { state: "waiting", problem: null });
       continue;
     }
-    if (item.state === "recorded") continue;
+    if (item.state === "recorded") {
+      await requantify(db, actor, order, item);
+      continue;
+    }
 
     const mapping = item.sku ? await findSkuMapping(db, order.source, item.sku) : undefined;
     if (!mapping) {
@@ -152,12 +155,49 @@ export async function applyOrder(db: DB, orderId: string, actorOverride?: string
         externalRef: saleRef(order, item),
         note: saleNote(order),
       });
-      await setItem(db, item.id, { state: "recorded", problem: null, productId: mapping.productId, saleId: sale.id });
+      await setItem(db, item.id, { state: "recorded", problem: null, productId: mapping.productId, saleId: sale.id, qtyRecorded: item.qtyOrdered });
     } catch (err) {
       if (!(err instanceof UserError)) throw err;
       await setItem(db, item.id, { state: "needs_recipe", problem: err.message, productId: mapping.productId });
     }
   }
+}
+
+/** The channel says the order has (partly) shipped, or we bought a label for it. */
+async function hasShipped(db: DB, order: Order) {
+  if (["Shipped", "PartiallyShipped"].includes(order.status)) return true;
+  if (["FULFILLED", "PARTIALLY_FULFILLED"].includes(order.fulfillmentStatus ?? "")) return true;
+  const [label] = await db
+    .select({ id: shipments.id })
+    .from(shipments)
+    .where(and(eq(shipments.orderId, order.id), eq(shipments.status, "completed"), isNull(shipments.voidedAt)))
+    .limit(1);
+  return !!label;
+}
+
+/**
+ * A recorded line whose quantity changed (an order edit before shipping):
+ * undo its sale and record it again at the new quantity, with the same product
+ * and products per unit as before (a SKU remap never changes a recorded sale).
+ * Once the order has shipped, a change is a return or refund and stock stays as is.
+ */
+async function requantify(db: DB, actor: string, order: Order, item: OrderItem) {
+  if (item.qtyRecorded == null || item.qtyRecorded === item.qtyOrdered || !item.saleId) return;
+  if (await hasShipped(db, order)) return;
+  const [old] = await db.select().from(sales).where(eq(sales.id, item.saleId));
+  if (!old || old.voidedAt) return;
+  const perUnit = old.qty / item.qtyRecorded;
+  await voidSale(db, actor, old.id);
+  await releaseSaleRef(db, old.id);
+  const { sale } = await recordSale(db, actor, {
+    productId: old.productId,
+    qty: item.qtyOrdered * perUnit,
+    soldOn: old.soldOn,
+    source: order.source,
+    externalRef: saleRef(order, item),
+    note: saleNote(order),
+  });
+  await setItem(db, item.id, { saleId: sale.id, qtyRecorded: item.qtyOrdered });
 }
 
 /**

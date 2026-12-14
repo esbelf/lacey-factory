@@ -152,7 +152,8 @@ describe("Shopify orders", () => {
   });
 
   it("a Canadian order goes in with its province and country", async () => {
-    await product("Kayak Mat", "KM-1");
+    const id = await product("Kayak Mat", "KM-1");
+    await db.update(schema.products).set({ hsCode: "6306.90" }).where(eq(schema.products.id, id));
     await shopify([{ sku: "KM-1", qty: 1 }], { number: 1502, region: "BC" });
     await push();
     expect((await sentFor("#1502"))!.request.ship_to).toMatchObject({
@@ -202,10 +203,19 @@ describe("Shopify orders", () => {
     expect((await pushRow(order.id)).status).toBe("canceled");
   });
 
-  // Known gap, not in the push: Shopify order edits change currentQuantity, but the app reads
-  // `quantity` (the original), and applyOrder never re-records a line it already recorded. So a
-  // quantity cut changes neither the sale nor the boxes. Needs currentQuantity + re-recording sales.
-  it.todo("a quantity cut in Shopify after the push sends one box fewer");
+  it("a quantity cut in Shopify after the push sends one box fewer", async () => {
+    await product("Kayak Mat", "KM-1");
+    const { shopify: o } = await shopify([{ sku: "KM-1", qty: 3 }], { number: 1520 });
+    await push();
+    const cut = {
+      ...o,
+      updatedAt: new Date().toISOString(),
+      lineItems: { nodes: o.lineItems.nodes.map((l) => ({ ...l, currentQuantity: 2 })) },
+    };
+    await ingestOrder(db, cut);
+    expect(await push()).toMatchObject({ updated: 1 });
+    expect((await sentFor("#1520"))!.request.packages).toHaveLength(2);
+  });
 
   it("an unknown SKU waits, then goes once the SKU is linked", async () => {
     const { order } = await shopify([{ sku: "NEW-SKU", qty: 1 }], {
@@ -260,6 +270,68 @@ describe("Shopify orders", () => {
     await shopify([{ sku: "KM-1", qty: 1 }], { status: "PENDING" });
     expect(await push()).toMatchObject({ created: 0, problem: 0 });
     expect(await source.pushed()).toHaveLength(0);
+  });
+});
+
+describe("orders to Canada", () => {
+  const hs = (productId: string, hsCode: string) => db.update(schema.products).set({ hsCode }).where(eq(schema.products.id, productId));
+
+  it("wait for an HS code, then go with customs at what the customer paid per unit", async () => {
+    const kayak = await product("Kayak Mat", "KM-1", { weight: 9.5 });
+    const { order } = await shopify([{ sku: "KM-1", qty: 2 }], { number: 1530, region: "BC" });
+    expect(await push()).toMatchObject({ problem: 1, created: 0 });
+    expect((await pushRow(order.id)).problem).toBe("Set an HS tariff code for Kayak Mat (needed to ship across the border).");
+
+    await hs(kayak, "6306.90");
+    expect(await push()).toMatchObject({ created: 1 });
+    const r = (await sentFor("#1530"))!.request;
+    expect(r.customs).toEqual({ contents: "merchandise", non_delivery: "return_to_sender" });
+    expect(r.packages).toHaveLength(2);
+    expect(r.packages[1].products).toEqual([
+      {
+        description: "Kayak Mat",
+        quantity: 1,
+        value: { currency: "usd", amount: 100 },
+        weight: { value: 9.5, unit: "pound" },
+        harmonized_tariff_code: "6306.90",
+        country_of_origin: "US",
+        sku: "KM-1",
+      },
+    ]);
+  });
+
+  it("a 2-pack's price is split across its two boxes", async () => {
+    const pack = await product("LakeMat XL", "LM-XL-2PK", { perUnit: 2 });
+    await hs(pack, "6306.90");
+    await shopify([{ sku: "LM-XL-2PK", qty: 1 }], { number: 1531, region: "BC" });
+    await push();
+    const r = (await sentFor("#1531"))!.request;
+    expect(r.packages.map((p) => p.products![0].value.amount)).toEqual([50, 50]);
+  });
+
+  it("a quantity cut keeps the per-unit value (the line total is for the original quantity)", async () => {
+    const kayak = await product("Kayak Mat", "KM-1");
+    await hs(kayak, "6306.90");
+    const { shopify: o } = await shopify([{ sku: "KM-1", qty: 3 }], { number: 1532, region: "BC" });
+    await push();
+    await ingestOrder(db, {
+      ...o,
+      updatedAt: new Date().toISOString(),
+      lineItems: { nodes: o.lineItems.nodes.map((l) => ({ ...l, currentQuantity: 1 })) },
+    });
+    await push();
+    const r = (await sentFor("#1532"))!.request;
+    expect(r.packages).toHaveLength(1);
+    expect(r.packages[0].products![0].value.amount).toBe(100);
+  });
+
+  it("US orders carry no customs", async () => {
+    await product("Kayak Mat", "KM-1");
+    await shopify([{ sku: "KM-1", qty: 1 }], { number: 1533 });
+    await push();
+    const r = (await sentFor("#1533"))!.request;
+    expect(r).not.toHaveProperty("customs");
+    expect(r.packages[0]).not.toHaveProperty("products");
   });
 });
 
@@ -449,6 +521,26 @@ describe("routes", () => {
     expect(status.json.shipstation).toMatchObject({
       push: { mode: "shadow", counts: { pushed: 1 } },
     });
+  });
+
+  it("Settings saves a product's HS code, checks it, and leaves it alone when not sent", async () => {
+    const id = await product("Kayak Mat", "KM-1");
+    const patch = async (body: Record<string, unknown>) => {
+      const res = await app.request(`/api/products/${id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json", "x-test-email": ACTOR },
+        body: JSON.stringify({ sku: "KM-1", shipWeightLb: "30", ...body }),
+      });
+      return { status: res.status, json: (await res.json()) as { error?: string } };
+    };
+    const hsCode = async () => (await db.select().from(schema.products).where(eq(schema.products.id, id)))[0].hsCode;
+    expect((await patch({ hsCode: "6306.90" })).status).toBe(200);
+    expect(await hsCode()).toBe("6306.90");
+    expect((await patch({})).status).toBe(200);
+    expect(await hsCode()).toBe("6306.90");
+    expect(await patch({ hsCode: "63X" })).toMatchObject({ status: 400, json: { error: expect.stringMatching(/6 to 10 digits/) } });
+    expect((await patch({ hsCode: "" })).status).toBe(200);
+    expect(await hsCode()).toBeNull();
   });
 
   it("Send to ShipStation starts a push for that order", async () => {

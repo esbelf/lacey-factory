@@ -3,7 +3,7 @@
 // ShipStation can't do this itself, so the factory sends each order to the
 // "Lacey Factory" store already split into packages. All packing rules live in
 // planPackages; loadPackingInputs only reads what it needs.
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import { orderItems, orders, products, productSteel, type PushPackage, sales, steelItems } from "../db/schema";
 import type { DB } from "../db/types";
@@ -14,6 +14,7 @@ export type PackingProduct = {
   name: string;
   sku: string | null;
   shipWeightLb: number | null;
+  hsCode: string | null;
   box: { name: string; lengthIn: number | null; widthIn: number | null; heightIn: number | null } | null;
 };
 
@@ -23,6 +24,8 @@ export type PackingLine = {
   title: string | null;
   /** Units of the product: the recorded sale's qty (order qty × products per unit). */
   units: number;
+  /** What one product unit sold for, after discounts (customs value); null when the channel gave no price. */
+  unitValue: number | null;
   product: PackingProduct | null;
 };
 
@@ -76,6 +79,8 @@ export function planPackages(o: PackingOrder): PackingPlan {
         widthIn: b.widthIn,
         heightIn: b.heightIn,
         weightLb: p.shipWeightLb,
+        hsCode: p.hsCode,
+        unitValue: l.unitValue,
       });
     }
   }
@@ -102,6 +107,11 @@ export async function loadPackingInputs(db: DB, orderIds: string[]): Promise<Map
         title: orderItems.title,
         productId: orderItems.productId,
         units: sales.qty,
+        qtyOrdered: orderItems.qtyOrdered,
+        itemPrice: orderItems.itemPrice,
+        discount: orderItems.promotionDiscount,
+        // Shopify's line total is for the quantity as first ordered (raw.quantity), which an edit can lower.
+        pricedQty: sql<number | null>`case when jsonb_typeof(${orderItems.raw}->'quantity') = 'number' then (${orderItems.raw}->>'quantity')::int end`,
       })
       .from(orderItems)
       .leftJoin(sales, and(eq(orderItems.saleId, sales.id), isNull(sales.voidedAt)))
@@ -114,7 +124,7 @@ export async function loadPackingInputs(db: DB, orderIds: string[]): Promise<Map
   if (productIds.length) {
     const [prods, boxes] = await Promise.all([
       db
-        .select({ id: products.id, name: products.name, sku: products.sku, shipWeightLb: products.shipWeightLb })
+        .select({ id: products.id, name: products.name, sku: products.sku, shipWeightLb: products.shipWeightLb, hsCode: products.hsCode })
         .from(products)
         .where(inArray(products.id, productIds)),
       db
@@ -147,9 +157,18 @@ export async function loadPackingInputs(db: DB, orderIds: string[]): Promise<Map
           title: l.title,
           // A recorded line without a live sale shouldn't happen; 0 units makes it visible as "no units".
           units: l.units ?? 0,
+          unitValue: unitValue(l),
           product: l.productId ? (byId.get(l.productId) ?? null) : null,
         })),
     });
   }
   return out;
+}
+
+/** One product unit's share of what the line sold for, after discounts, to the cent. */
+function unitValue(l: { units: number | null; qtyOrdered: number; itemPrice: number | null; discount: number | null; pricedQty: number | null }) {
+  if (l.itemPrice == null || !l.units || l.qtyOrdered < 1) return null;
+  const perUnit = l.units / l.qtyOrdered; // products per unit sold (a 2-pack is 2)
+  const value = (l.itemPrice - (l.discount ?? 0)) / ((l.pricedQty ?? l.qtyOrdered) * perUnit);
+  return Math.round(value * 100) / 100;
 }

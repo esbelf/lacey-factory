@@ -414,7 +414,10 @@ export function createApp(deps: AppDeps) {
       return ok(c, i.boxId ? "Box saved." : "Box removed.");
     })
     .patch("/products/:id", need("settings"), async (c) => {
-      const i = await input(c, z.object({ sku: text, shipWeightLb: optionalFt, sewCostInHouse: optionalDollars, sewCostSummit: optionalDollars }));
+      const i = await input(
+        c,
+        z.object({ sku: text, shipWeightLb: optionalFt, sewCostInHouse: optionalDollars, sewCostSummit: optionalDollars, hsCode: z.string().optional() }),
+      );
       await q.updateProductShipping(c.var.db, param(c, "id"), i);
       return ok(c, "Saved.");
     })

@@ -289,11 +289,20 @@ export async function listProducts(db: DB) {
   return [...byId.values()];
 }
 
-/** A product's own SKU and packed weight. */
+/** An HS tariff code as digits with optional dots: 6 to 10 digits (e.g. 6306.90 or 6306.90.0000). Empty clears it. */
+export function cleanHsCode(raw: string): string | null {
+  const code = raw.trim();
+  if (!code) return null;
+  const digits = code.replace(/[.\s]/g, "");
+  if (!/^\d{6,10}$/.test(digits)) throw new UserError("An HS tariff code is 6 to 10 digits, e.g. 6306.90.");
+  return code;
+}
+
+/** A product's own SKU, packed weight, sewing rates and HS tariff code (left as is when not given). */
 export async function updateProductShipping(
   db: DB,
   id: string,
-  input: { sku?: string | null; shipWeightLb: number | null; sewCostInHouse?: number | null; sewCostSummit?: number | null },
+  input: { sku?: string | null; shipWeightLb: number | null; sewCostInHouse?: number | null; sewCostSummit?: number | null; hsCode?: string },
 ) {
   const sku = input.sku?.trim() || null;
   if (sku) {
@@ -302,6 +311,12 @@ export async function updateProductShipping(
   }
   await db
     .update(products)
-    .set({ sku, shipWeightLb: input.shipWeightLb, sewCostInHouse: input.sewCostInHouse ?? null, sewCostSummit: input.sewCostSummit ?? null })
+    .set({
+      sku,
+      shipWeightLb: input.shipWeightLb,
+      sewCostInHouse: input.sewCostInHouse ?? null,
+      sewCostSummit: input.sewCostSummit ?? null,
+      ...(input.hsCode !== undefined ? { hsCode: cleanHsCode(input.hsCode) } : {}),
+    })
     .where(eq(products.id, id));
 }

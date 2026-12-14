@@ -2,7 +2,7 @@
 // (manual today; Shopify, Amazon and other APIs later): it takes the product's
 // steel and shipping box (oldest lots first) and fabric pieces (oldest cut
 // first) out of stock.
-import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 
 import {
   cutSizes,
@@ -162,6 +162,17 @@ export async function voidSale(db: DB, actor: string, saleId: string) {
     // Returned pieces can fill other sales that ran short of fabric.
     await settleFabricShortages(tx, returned.map((r) => r.cutSizeId));
   });
+}
+
+/**
+ * Free a voided sale's channel reference, so the same order line can be recorded
+ * again (e.g. at a new quantity). The voided sale keeps it with a suffix, for history.
+ */
+export async function releaseSaleRef(db: DB, saleId: string) {
+  await db
+    .update(sales)
+    .set({ externalRef: sql`${sales.externalRef} || ${`~void~${saleId}`}` })
+    .where(and(eq(sales.id, saleId), isNotNull(sales.voidedAt), isNotNull(sales.externalRef)));
 }
 
 export async function listSales(db: DB, limit = 30) {

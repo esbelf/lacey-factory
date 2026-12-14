@@ -16,6 +16,7 @@ const lakeMat: PackingProduct = {
   name: "LakeMat 10x20",
   sku: "LM 1020",
   shipWeightLb: 38,
+  hsCode: "6306.90",
   box: box("LAKEMAT BOX", 48, 12, 12),
 };
 const kayak: PackingProduct = {
@@ -23,13 +24,20 @@ const kayak: PackingProduct = {
   name: "Kayak Mat",
   sku: "KM",
   shipWeightLb: 9.5,
+  hsCode: null,
   box: box("DOCKMAT BOX", 30, 10, 6),
 };
-const line = (product: PackingProduct | null, units: number, state: PackingLine["state"] = "recorded"): PackingLine => ({
+const line = (
+  product: PackingProduct | null,
+  units: number,
+  state: PackingLine["state"] = "recorded",
+  unitValue: number | null = 100,
+): PackingLine => ({
   state,
   sku: product?.sku ?? "X",
   title: product?.name ?? "Something",
   units,
+  unitValue,
   product,
 });
 const order = (lines: PackingLine[], extra: { fulfillmentChannel?: string; shipServiceLevel?: string } = {}) => ({
@@ -116,6 +124,8 @@ describe("buildRequest addresses", () => {
     widthIn: 1,
     heightIn: 1,
     weightLb: 1,
+    hsCode: "6306.90",
+    unitValue: 149.5,
   };
   const addr = (a: Partial<Address>): Address => ({
     name: null,
@@ -131,11 +141,8 @@ describe("buildRequest addresses", () => {
     phone: null,
     ...a,
   });
-  const build = (a: Address | null) =>
-    buildRequest({ id: "o1", number: "#1", shippingAddress: a }, [pkg], {
-      mode: "live",
-      storeId: "s",
-    });
+  const build = (a: Address | null, packages = [pkg], currency: string | null = "USD") =>
+    buildRequest({ id: "o1", number: "#1", shippingAddress: a, currency }, packages, { mode: "live", storeId: "s" });
 
   it("ships to the company when there's no name, and refuses neither", () => {
     expect(build(addr({ company: "Lakeside Docks" }))).toMatchObject({
@@ -157,5 +164,68 @@ describe("buildRequest addresses", () => {
 
   it("live mode has no trial tag", () => {
     expect(build(addr({ name: "Pat" }))).not.toHaveProperty("tags");
+  });
+});
+
+describe("customs on cross-border orders", () => {
+  const pkg = {
+    productId: "p1",
+    productName: "Kayak Mat",
+    sku: "KM",
+    boxName: "B",
+    lengthIn: 30,
+    widthIn: 10,
+    heightIn: 6,
+    weightLb: 9.5,
+    hsCode: " 6306.90 ",
+    unitValue: 149.5,
+  };
+  const canada: Address = {
+    name: "Renee",
+    company: null,
+    address1: "77 Okanagan Ave",
+    address2: null,
+    city: "Kelowna",
+    province: "British Columbia",
+    provinceCode: "BC",
+    zip: "V1Y 1A1",
+    country: "Canada",
+    countryCode: "ca",
+    phone: null,
+  };
+  const build = (packages: (typeof pkg | Record<string, unknown>)[], to: Address = canada, currency: string | null = "CAD") =>
+    buildRequest({ id: "o1", number: "#1", shippingAddress: to, currency }, packages as never, { mode: "live", storeId: "s" });
+
+  it("adds a customs line to every box going to Canada, in the order's currency", () => {
+    const r = build([pkg, { ...pkg, productName: "Dock Mat", sku: "DM", unitValue: 80 }]);
+    expect(r).toMatchObject({ customs: { contents: "merchandise", non_delivery: "return_to_sender" } });
+    if ("problem" in r) return;
+    expect(r.packages[0].products).toEqual([
+      {
+        description: "Kayak Mat",
+        quantity: 1,
+        value: { currency: "cad", amount: 149.5 },
+        weight: { value: 9.5, unit: "pound" },
+        harmonized_tariff_code: "6306.90",
+        country_of_origin: "US",
+        sku: "KM",
+      },
+    ]);
+    expect(r.packages[1].products![0]).toMatchObject({ description: "Dock Mat", value: { amount: 80 } });
+  });
+
+  it("sends no customs inside the US", () => {
+    const r = build([pkg], { ...canada, countryCode: "US", provinceCode: "MI", zip: "49423" }, "USD");
+    expect(r).not.toHaveProperty("customs");
+    expect(r).not.toHaveProperty("packages.0.products");
+  });
+
+  it("asks for an HS code, a price and a currency before crossing the border", () => {
+    expect(build([pkg, { ...pkg, productName: "Dock Mat", hsCode: null }, { ...pkg, productName: "Muck Mat", hsCode: "" }])).toEqual({
+      problem: "Set an HS tariff code for Dock Mat, Muck Mat (needed to ship across the border).",
+    });
+    expect(build([{ ...pkg, unitValue: 0 }])).toEqual({ problem: "No sale price for Kayak Mat, which customs needs." });
+    expect(build([{ ...pkg, unitValue: null }])).toMatchObject({ problem: expect.stringMatching(/No sale price/) });
+    expect(build([pkg], canada, null)).toEqual({ problem: "The order has no currency, which customs needs." });
   });
 });

@@ -17,7 +17,7 @@ import { toShip, wantedState } from "../domain/orders";
 import { factoryKey } from "../domain/shipments";
 import { loadPackingInputs, planPackages } from "../domain/packing";
 import type { ShipStationSource } from "./source";
-import type { SsAddress, SsShipmentRequest } from "./types";
+import type { SsAddress, SsCustomsProduct, SsShipmentRequest } from "./types";
 
 export type PushConfig = {
   mode: Exclude<ShipStationPushMode, "off">;
@@ -51,13 +51,40 @@ function shipTo(a: Address | null): SsAddress | { problem: string } {
 }
 
 /** What we send for one order: one package per box, items grouped by product for the packing slip. */
+/** Where the factory ships from (Michigan); a ship-to in any other country needs customs. */
+export const SHIP_FROM_COUNTRY = "US";
+/** shortcut: every product is made at the factory, so all of it is of US origin. Make it per product if that changes. */
+const ORIGIN_COUNTRY = "US";
+
+/** Customs lines, one per box, or what's missing to make them. */
+function customsFor(packages: PushPackage[], currency: string | null): SsCustomsProduct[][] | { problem: string } {
+  const noCode = [...new Set(packages.filter((p) => !p.hsCode?.trim()).map((p) => p.productName))];
+  if (noCode.length) return { problem: `Set an HS tariff code for ${noCode.join(", ")} (needed to ship across the border).` };
+  const noValue = [...new Set(packages.filter((p) => !(p.unitValue != null && p.unitValue > 0)).map((p) => p.productName))];
+  if (noValue.length) return { problem: `No sale price for ${noValue.join(", ")}, which customs needs.` };
+  if (!currency) return { problem: "The order has no currency, which customs needs." };
+  return packages.map((p) => [
+    {
+      description: p.productName,
+      quantity: 1,
+      value: { currency: currency.toLowerCase(), amount: p.unitValue as number },
+      weight: { value: p.weightLb, unit: "pound" },
+      harmonized_tariff_code: (p.hsCode as string).trim(),
+      country_of_origin: ORIGIN_COUNTRY,
+      sku: p.sku,
+    },
+  ]);
+}
+
 export function buildRequest(
-  o: { id: string; number: string; shippingAddress: Address | null },
+  o: { id: string; number: string; shippingAddress: Address | null; currency: string | null },
   packages: PushPackage[],
   cfg: PushConfig,
 ): SsShipmentRequest | { problem: string } {
   const to = shipTo(o.shippingAddress);
   if ("problem" in to) return to;
+  const customs = to.country_code.toUpperCase() === SHIP_FROM_COUNTRY ? null : customsFor(packages, o.currency);
+  if (customs && "problem" in customs) return customs;
   const items = new Map<string, { name: string; sku: string | null; quantity: number }>();
   for (const p of packages) {
     const it = items.get(p.productId) ?? { name: p.productName, sku: p.sku, quantity: 0 };
@@ -80,7 +107,9 @@ export function buildRequest(
         reference2: `Box ${i + 1} of ${packages.length}`,
         reference3: ref(o.number),
       },
+      ...(customs ? { products: customs[i] } : {}),
     })),
+    ...(customs ? { customs: { contents: "merchandise" as const, non_delivery: "return_to_sender" as const } } : {}),
     ...(cfg.mode === "shadow" ? { tags: [{ name: TRIAL_TAG }] } : {}),
   };
 }
@@ -98,6 +127,7 @@ type Candidate = {
   externalId: string;
   orderName: string | null;
   shippingAddress: Address | null;
+  currency: string | null;
   toShip: boolean;
   push: typeof shipstationPushes.$inferSelect | null;
 };
@@ -116,6 +146,7 @@ async function candidates(db: DB, since: Date, orderIds?: string[]): Promise<Can
       externalId: orders.externalId,
       orderName: orders.orderName,
       shippingAddress: orders.shippingAddress,
+      currency: orders.currency,
       toShip: toShip.mapWith(Boolean),
       push: shipstationPushes,
     })
@@ -186,7 +217,7 @@ async function pushOne(db: DB | Tx, source: ShipStationSource, cfg: PushConfig, 
     return "problem";
   }
 
-  const req = buildRequest({ id: o.id, number: o.orderName ?? o.externalId, shippingAddress: o.shippingAddress }, plan.packages, cfg);
+  const req = buildRequest({ id: o.id, number: o.orderName ?? o.externalId, shippingAddress: o.shippingAddress, currency: o.currency }, plan.packages, cfg);
   if ("problem" in req) {
     if (push?.status !== "problem" || push.problem !== req.problem) {
       await savePush(db, o.id, { status: "problem", mode: cfg.mode, problem: req.problem, packages: plan.packages });

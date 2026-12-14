@@ -83,7 +83,8 @@ export function normalizeShopifyOrder(o: ShopifyOrder): NormalizedOrder {
       externalItemId: i.id,
       sku: str(i.sku),
       title: str(i.name),
-      qtyOrdered: i.quantity,
+      // What's left after order edits; a removed line is 0, which cancels its sale.
+      qtyOrdered: i.currentQuantity ?? i.quantity,
       qtyShipped: 0,
       itemPrice: shopMoney(i.originalTotalSet),
       itemTax: i.taxLines?.length ? sumMoney(i.taxLines.map((t) => shopMoney(t.priceSet) ?? 0)) : null,

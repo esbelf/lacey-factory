@@ -206,6 +206,9 @@ export function ProductsCard({
                         <Field label="Packed weight (lb)">
                           <Input name="shipWeightLb" type="number" step="0.01" min="0" inputMode="decimal" defaultValue={product.shipWeightLb ?? ""} className="w-32" />
                         </Field>
+                        <Field label="HS tariff code">
+                          <Input name="hsCode" defaultValue={product.hsCode ?? ""} placeholder="6306.90" className="w-32" />
+                        </Field>
                         <Field label="Sewing in-house ($)">
                           <Input name="sewCostInHouse" type="number" step="0.01" min="0" inputMode="decimal" defaultValue={product.sewCostInHouse ?? ""} className="w-32" />
                         </Field>
@@ -214,7 +217,8 @@ export function ProductsCard({
                         </Field>
                         <SubmitButton variant="secondary">Save details</SubmitButton>
                         <p className="basis-full text-xs text-muted">
-                          Sewing is charged per product sold, by who sewed its pieces, at the rate in place when it sells.
+                          Sewing is charged per product sold, by who sewed its pieces, at the rate in place when it sells. The HS tariff code
+                          goes on customs for orders shipped across the border (Canada).
                         </p>
                       </ActionForm>
                       <FabricForm productId={product.id} uses={uses} sizes={sizes} />
