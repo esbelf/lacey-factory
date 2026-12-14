@@ -33,6 +33,7 @@ beforeAll(async () => {
     startShopifyPull: async () => "started",
     notifyShipStation: async () => {},
     startShipStationPull: async () => "started",
+    startShipStationPush: async () => "started",
     authenticate: async (req) => {
       const email = req.headers.get("x-test-email");
       if (!email) return null;

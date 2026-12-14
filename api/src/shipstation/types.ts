@@ -69,3 +69,47 @@ export type SsWebhookBody = {
  * without saying which fires for labels bought in ShipStation, so we take both.
  */
 export const SHIPSTATION_EVENTS = ["label_created_v2", "fulfillment_shipped_v2", "track", "track_event_v2"] as const;
+
+// ── Orders we send to the Lacey Factory store ──
+// Shapes from POST /v2/shipments (https://docs.shipstation.com/openapi/shipments/create_shipments).
+// Not yet checked against our account: see "ShipStation push" in CLAUDE.md.
+
+export type SsAddress = {
+  name: string;
+  phone: string;
+  company_name?: string | null;
+  address_line1: string;
+  address_line2?: string | null;
+  city_locality: string;
+  state_province: string;
+  postal_code: string;
+  country_code: string;
+  address_residential_indicator: "unknown" | "yes" | "no";
+};
+
+export type SsPackageRequest = {
+  weight: { value: number; unit: "pound" };
+  dimensions: { length: number; width: number; height: number; unit: "inch" };
+  /** Printed on the label: which product is in this box. */
+  label_messages: { reference1: string; reference2: string; reference3?: string };
+};
+
+export type SsShipmentRequest = {
+  /** Make it a ShipStation order in the store, so it shows in the Orders list. */
+  create_sales_order: boolean;
+  store_id: string;
+  /** Our key for it (`factory:<orders.id>`), so its labels link back to our order. */
+  external_shipment_id: string;
+  /** The number people know the order by (Amazon 112-…, Shopify #1001, dealer number). */
+  shipment_number: string;
+  warehouse_id?: string;
+  ship_to: SsAddress;
+  items: { name: string; sku: string | null; quantity: number }[];
+  packages: SsPackageRequest[];
+  tags?: { name: string }[];
+};
+
+export type SsCreateShipmentsResponse = {
+  has_errors?: boolean;
+  shipments: (SsShipment & { errors?: { message?: string }[] | null })[];
+};

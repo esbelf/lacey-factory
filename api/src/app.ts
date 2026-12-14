@@ -7,7 +7,7 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 
 import type { Authenticate } from "./auth";
-import { amazonConfig, dealersConfig, emailConfig, shipstationConfig, shopifyConfig } from "./config";
+import { amazonConfig, dealersConfig, emailConfig, shipstationConfig, shipstationPushConfig, shopifyConfig } from "./config";
 import type { DB } from "./db/types";
 import { dealerOrderSchema, normalizeDealerOrder, verifyDealerSignature } from "./dealers/webhook";
 import { loadCatalog } from "./domain/catalog";
@@ -21,8 +21,10 @@ import * as salesSvc from "./domain/sales";
 import * as svc from "./domain/services";
 import * as steel from "./domain/steel";
 import * as history from "./domain/stock-history";
+import { loadPackingInputs, planPackages } from "./domain/packing";
 import { type AppUser, ensureUser, listUsers, setUserRole } from "./domain/users";
 import * as mailbox from "./email/account";
+import { pushCounts, pushForOrder } from "./shipstation/push";
 import { type VerifyResult, verifyShipStationSignature } from "./shipstation/webhook";
 import { shopifyNumericId } from "./shopify/types";
 import { ORDER_TOPICS, parseOrderWebhook, verifyShopifyHmac } from "./shopify/webhook";
@@ -89,6 +91,8 @@ export type AppDeps = {
   notifyShipStation: (body: unknown, rawBody: string) => Promise<void>;
   /** "Re-check shipments": read ShipStation labels since a date, or since the last re-check. */
   startShipStationPull: (since: string | null) => Promise<"started" | "running">;
+  /** "Send to ShipStation": push one order to the Lacey Factory store now (Temporal). */
+  startShipStationPush: (orderId: string) => Promise<"started" | "running">;
   /** Checks a ShipStation webhook signature; tests pass their own key set. */
   verifyShipStation?: (rawBody: string, header: (name: string) => string | undefined) => Promise<VerifyResult>;
 };
@@ -588,17 +592,18 @@ export function createApp(deps: AppDeps) {
       );
     })
     .get("/orders/status", need("orders"), async (c) => {
-      const [amazon, shopify, shipstation, problems, counts] = await Promise.all([
+      const [amazon, shopify, shipstation, problems, counts, pushed] = await Promise.all([
         ord.syncState(c.var.db, "amazon"),
         ord.syncState(c.var.db, "shopify"),
         ord.syncState(c.var.db, "shipstation"),
         ord.orderProblems(c.var.db),
         ord.orderCounts(c.var.db),
+        pushCounts(c.var.db),
       ]);
       return c.json({
         amazon: { mode: amazonConfig().mode, sync: amazon },
         shopify: { mode: shopifyConfig().mode, sync: shopify, shop: shopifyConfig().shop },
-        shipstation: { mode: shipstationConfig().mode, sync: shipstation },
+        shipstation: { mode: shipstationConfig().mode, sync: shipstation, push: { mode: shipstationPushConfig().mode, counts: pushed } },
         problems,
         counts,
       });
@@ -606,7 +611,21 @@ export function createApp(deps: AppDeps) {
     .get("/orders/:id", need("orders"), async (c) => {
       const order = await ord.getOrder(c.var.db, param(c, "id"));
       if (!order) throw new HTTPException(404, { message: "Order not found." });
-      return c.json({ ...order, channelUrl: channelOrderUrl(order) });
+      const [push, inputs] = await Promise.all([pushForOrder(c.var.db, order.id), loadPackingInputs(c.var.db, [order.id])]);
+      const input = inputs.get(order.id);
+      return c.json({
+        ...order,
+        channelUrl: channelOrderUrl(order),
+        // How it's packed for the Lacey Factory store: what we'd send now, and what we last sent.
+        shipstationPush: { mode: shipstationPushConfig().mode, plan: input ? planPackages(input) : null, push },
+      });
+    })
+    .post("/orders/:id/shipstation-push", need("orders"), async (c) => {
+      const orderId = param(c, "id");
+      if (shipstationPushConfig().mode === "off") throw new UserError("Sending to ShipStation is off. Set SHIPSTATION_PUSH in .env.");
+      if (shipstationConfig().mode === "off") throw new UserError("ShipStation is off. Set SHIPSTATION_MODE in .env.");
+      const r = await deps.startShipStationPush(orderId);
+      return ok(c, r === "running" ? "Already sending this order." : "Sending to ShipStation… refresh in a moment.");
     })
     .post("/orders/sync", need("orders"), async (c) => {
       const i = await input(

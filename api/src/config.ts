@@ -111,6 +111,28 @@ export function shipstationConfig() {
   };
 }
 
+/** off: nothing sent. shadow: orders go in on hold, for comparison only. live: ready to ship (not used yet). */
+export type ShipStationPushMode = "off" | "shadow" | "live";
+
+/**
+ * Sending orders to the "Lacey Factory" store in ShipStation, packed one box per
+ * product. Only one environment may push (staging and production share the
+ * ShipStation account), so this stays off outside production.
+ */
+export function shipstationPushConfig() {
+  const raw = env("SHIPSTATION_PUSH") ?? "off";
+  const mode: ShipStationPushMode = raw === "shadow" || raw === "live" ? raw : "off";
+  return {
+    mode,
+    /** The Lacey Factory store's id (ShipStation → Settings → Selling Channels). */
+    storeId: env("SHIPSTATION_FACTORY_STORE_ID"),
+    /** Ship-from warehouse; unset, ShipStation uses the account's default. */
+    warehouseId: env("SHIPSTATION_WAREHOUSE_ID"),
+    /** Only orders bought on or after this date are sent (ISO date); unset, the last 30 days. */
+    since: env("SHIPSTATION_PUSH_SINCE"),
+  };
+}
+
 /**
  * The weekday 4am Eastern Slack report on orders without a label and labels the
  * carrier hasn't scanned. Off unless LABEL_REPORT=on (production only, so staging

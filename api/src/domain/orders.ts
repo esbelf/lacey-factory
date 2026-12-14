@@ -262,7 +262,7 @@ export const TO_SHIP_WINDOW_DAYS = 30;
  * that counts, Amazon doesn't say Shipped, Shopify doesn't say fulfilled, and
  * Amazon isn't shipping it itself (FBA).
  */
-const toShip = sql<boolean>`(${and(
+export const toShip = sql<boolean>`(${and(
   sql`${orders.purchasedAt} > now() - make_interval(days => ${TO_SHIP_WINDOW_DAYS})`,
   sql`${orders.canceledAt} is null`,
   statusIn(PAID),

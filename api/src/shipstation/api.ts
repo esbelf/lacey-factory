@@ -1,6 +1,6 @@
 // Minimal ShipStation API V2 client: labels, shipments and webhook subscriptions.
 // Auth is one key in the API-Key header. https://docs.shipstation.com/authentication
-import type { SsLabel, SsLabelsPage, SsShipment, SsTracking, SsWebhook } from "./types";
+import type { SsCreateShipmentsResponse, SsLabel, SsLabelsPage, SsShipment, SsShipmentRequest, SsTracking, SsWebhook } from "./types";
 
 export const SHIPSTATION_HOST = "api.shipstation.com";
 
@@ -45,7 +45,9 @@ export class ShipStationApi {
       const hint = res.status === 401 ? " Check SHIPSTATION_API_KEY." : "";
       throw new ShipStationError(`ShipStation ${res.status} on ${url.pathname}: ${text.slice(0, 300)}${hint}`, res.status, retryable);
     }
-    return (await res.json()) as T;
+    // Cancel answers 204 with no body.
+    const text = await res.text();
+    return (text ? JSON.parse(text) : null) as T;
   }
 
   getLabel(labelId: string) {
@@ -75,5 +77,21 @@ export class ShipStationApi {
 
   createWebhook(event: string, url: string) {
     return this.request<SsWebhook>("/v2/environment/webhooks", { method: "POST", body: { name: `LakeMat Factory ${event}`, event, url } });
+  }
+
+  createShipment(shipment: SsShipmentRequest) {
+    return this.request<SsCreateShipmentsResponse>("/v2/shipments", { method: "POST", body: { shipments: [shipment] } });
+  }
+
+  getShipmentByExternalId(externalShipmentId: string) {
+    return this.request<SsShipment>(`/v2/shipments/external_shipment_id/${encodeURIComponent(externalShipmentId)}`);
+  }
+
+  updateShipment(shipmentId: string, shipment: SsShipmentRequest) {
+    return this.request<SsShipment>(`/v2/shipments/${encodeURIComponent(shipmentId)}`, { method: "PUT", body: shipment });
+  }
+
+  cancelShipment(shipmentId: string) {
+    return this.request<null>(`/v2/shipments/${encodeURIComponent(shipmentId)}/cancel`, { method: "PUT" });
   }
 }

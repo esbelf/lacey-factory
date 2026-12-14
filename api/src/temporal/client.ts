@@ -8,6 +8,7 @@ import {
   type GmailNotification,
   mailboxWorkflowId,
   SHIPSTATION_PULL_ID,
+  shipstationPushOrderId,
   shipstationEventWorkflowId,
   SHOPIFY_PULL_ID,
   shopifyOrderWorkflowId,
@@ -118,6 +119,23 @@ export async function startShipStationPull(since: string | null): Promise<"start
       workflowId: SHIPSTATION_PULL_ID,
       taskQueue: temporalConfig().taskQueue,
       args: [{ since }],
+      workflowIdConflictPolicy: "FAIL",
+    });
+    return "started";
+  } catch (err) {
+    if (err instanceof WorkflowExecutionAlreadyStartedError) return "running";
+    throw err;
+  }
+}
+
+/** "Send to ShipStation" for one order. */
+export async function startShipStationPush(orderId: string): Promise<"started" | "running"> {
+  const client = await temporalClient();
+  try {
+    await client.workflow.start(WORKFLOWS.shipstationPush, {
+      workflowId: shipstationPushOrderId(orderId),
+      taskQueue: temporalConfig().taskQueue,
+      args: [{ orderIds: [orderId] }],
       workflowIdConflictPolicy: "FAIL",
     });
     return "started";

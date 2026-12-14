@@ -12,6 +12,7 @@ export const WORKFLOWS = {
   labelReport: "labelReportWorkflow",
   shipstationEvent: "shipstationEventWorkflow",
   shipstationPull: "shipstationPullWorkflow",
+  shipstationPush: "shipstationPushWorkflow",
 } as const;
 
 export const SIGNALS = { gmailNotification: "gmailNotification" } as const;
@@ -31,6 +32,11 @@ export const SHOPIFY_PULL_ID = "shopify-pull-now";
 
 /** "Re-check shipments" from the Orders page; one at a time. */
 export const SHIPSTATION_PULL_ID = "shipstation-pull-now";
+
+/** Sends orders to the Lacey Factory store in ShipStation (SHIPSTATION_PUSH shadow/live). */
+export const SHIPSTATION_PUSH_SCHEDULE_ID = "shipstation-push";
+/** "Send to ShipStation" on one order's page; one at a time per order. */
+export const shipstationPushOrderId = (orderId: string) => `shipstation-push-${orderId}`;
 
 /** One run per ShipStation delivery (hash of its body), so a re-sent webhook is dropped. */
 export const shipstationEventWorkflowId = (bodyHash: string) => `shipstation-event-${bodyHash.slice(0, 24)}`;

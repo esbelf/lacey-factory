@@ -13,7 +13,13 @@ export type Shipment = typeof shipments.$inferSelect;
 export type ShipmentValues = Omit<typeof shipments.$inferInsert, "id" | "orderId" | "createdAt" | "syncedAt">;
 
 /** How to find our order for a label: which channel, its order ids, and its customer-facing names. */
-export type MatchKeys = { source: SaleSource | null; externalIds: string[]; orderNames: string[] };
+export type MatchKeys = { source: SaleSource | null; externalIds: string[]; orderNames: string[]; orderId?: string };
+
+/** Orders the factory sent to its own ShipStation store carry `factory:<orders.id>`. */
+export const factoryKey = (orderId: string) => `factory:${orderId}`;
+const FACTORY_KEY = /^factory:([0-9a-f-]{36})$/i;
+/** Our order id from a ShipStation id field, if it's one of our keys. */
+export const orderIdFromFactoryKey = (s: string | null | undefined) => (s ? (FACTORY_KEY.exec(s.trim())?.[1]?.toLowerCase() ?? null) : null);
 
 const clean = (s: string | null | undefined) => (s ?? "").trim();
 const shopifyGid = (id: string) => (id.startsWith("gid://") ? id : `gid://shopify/Order/${id}`);
@@ -27,6 +33,8 @@ export function matchKeys(orderSourceCode: string | null | undefined, externalOr
   const code = clean(orderSourceCode).toLowerCase();
   const ext = clean(externalOrderId);
   const num = clean(shipmentNumber);
+  const factory = orderIdFromFactoryKey(ext) ?? orderIdFromFactoryKey(num);
+  if (factory) return { source: null, externalIds: [], orderNames: [], orderId: factory };
   const uniq = (xs: string[]) => [...new Set(xs.filter(Boolean))];
   if (code.startsWith("amazon")) return { source: "amazon", externalIds: uniq([ext, num]), orderNames: [] };
   if (code === "shopify") {
@@ -46,6 +54,10 @@ export function matchKeys(orderSourceCode: string | null | undefined, externalOr
 
 /** Our order for these keys, or null when there's none (or more than one, so we don't guess). */
 export async function findOrderFor(db: DB | Tx, k: MatchKeys): Promise<string | null> {
+  if (k.orderId) {
+    const [o] = await db.select({ id: orders.id }).from(orders).where(eq(orders.id, k.orderId));
+    return o?.id ?? null;
+  }
   if (!k.externalIds.length && !k.orderNames.length) return null;
   const rows = await db
     .select({ id: orders.id })

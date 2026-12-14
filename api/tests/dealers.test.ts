@@ -60,6 +60,7 @@ beforeAll(async () => {
     startShopifyPull: async () => "started",
     notifyShipStation: async () => {},
     startShipStationPull: async () => "started",
+    startShipStationPush: async () => "started",
   });
 });
 afterAll(() => {

@@ -786,3 +786,44 @@ export const shipments = pgTable(
   },
   (t) => [uniqueIndex("shipments_label_unique").on(t.labelId), index("shipments_order_idx").on(t.orderId)],
 );
+
+export const shipstationPushStatus = pgEnum("shipstation_push_status", [
+  "pushed", // in the Lacey Factory store, as planned
+  "problem", // can't be pushed until someone fixes something (`problem` says what)
+  "canceled", // pushed, then canceled in ShipStation (order canceled, or shipped another way)
+  "error", // ShipStation refused it; retried on the next sweep
+]);
+
+/** One box in a push: the product it holds, its box and its packed weight. */
+export type PushPackage = {
+  productId: string;
+  productName: string;
+  sku: string | null;
+  boxName: string;
+  lengthIn: number;
+  widthIn: number;
+  heightIn: number;
+  weightLb: number;
+};
+
+/**
+ * An order sent to the "Lacey Factory" store in ShipStation: one ShipStation
+ * order per our order, one package per product unit. `request_hash` is the hash
+ * of what we last sent, so an unchanged order isn't sent again.
+ */
+export const shipstationPushes = pgTable("shipstation_pushes", {
+  orderId: uuid("order_id")
+    .primaryKey()
+    .references(() => orders.id),
+  status: shipstationPushStatus("status").notNull(),
+  problem: text("problem"),
+  /** ShipStation's id for the shipment (and the sales order made from it). */
+  ssShipmentId: text("ss_shipment_id"),
+  /** shadow: on hold, for comparison only. live: ready to ship. */
+  mode: text("mode").notNull(),
+  packages: jsonb("packages").$type<PushPackage[]>(),
+  requestHash: text("request_hash"),
+  pushedAt: timestamp("pushed_at", { withTimezone: true }),
+  canceledAt: timestamp("canceled_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});

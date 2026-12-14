@@ -12,6 +12,7 @@ import {
   notifyShopifyOrder,
   startAmazonSync,
   startShipStationPull,
+  startShipStationPush,
   startShopifyPull,
 } from "./temporal/client";
 
@@ -26,6 +27,7 @@ export const appDeps: AppDeps = {
   startShopifyPull,
   notifyShipStation,
   startShipStationPull,
+  startShipStationPush,
   documentUrl,
   async verifyPushToken(token) {
     const audience = emailConfig().pubsubPushAudience;

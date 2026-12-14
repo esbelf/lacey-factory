@@ -2,7 +2,8 @@ import type { ReactNode } from "react";
 import { sumMoney } from "@lacey-factory/shared/money";
 import { Link, useParams } from "react-router";
 
-import { type OrderDetail, useOrder } from "../api";
+import { type OrderDetail, post, useOrder } from "../api";
+import { ActionForm, SubmitButton } from "../components/action-form";
 import { Loading } from "../components/loading";
 import { AddressBlock, CHANNEL_LABEL, CostLine, formatDateTime, formatPrice, ItemStateBadge, MARKET_LABEL } from "../components/orders-ui";
 import { Card, formatDate, PageHeader, Table } from "../components/ui";
@@ -119,6 +120,7 @@ export function OrderPage() {
         </Card>
 
         <ShipmentsCard o={o} />
+        <ShipStationPushCard o={o} />
 
         <Card title={`Everything ${channel} sent`}>
           <details>
@@ -323,6 +325,76 @@ function ShipmentsCard({ o }: { o: OrderDetail }) {
           </tbody>
         </Table>
       )}
+    </Card>
+  );
+}
+
+const PUSH_STATUS: Record<string, string> = {
+  pushed: "In ShipStation",
+  problem: "Needs a fix",
+  canceled: "Canceled in ShipStation",
+  error: "ShipStation refused it",
+};
+
+/**
+ * How this order is packed for the Lacey Factory store in ShipStation (one box
+ * per product unit) and whether it's been sent. Hidden while sending is off.
+ */
+function ShipStationPushCard({ o }: { o: OrderDetail }) {
+  const { mode, plan, push } = o.shipstationPush;
+  if (mode === "off" && !push) return null;
+  const boxes = push?.status === "pushed" && push.packages ? push.packages : plan?.kind === "packages" ? plan.packages : null;
+  const problem = push?.problem ?? (plan?.kind === "problem" ? plan.problem : null);
+  return (
+    <Card title={`ShipStation: Lacey Factory store${mode === "shadow" ? " (trial)" : ""}`}>
+      <div className="flex flex-col gap-3">
+        <p>
+          <span className="font-semibold">{push ? (PUSH_STATUS[push.status] ?? push.status) : plan?.kind === "skip" ? "Not sent" : "Not sent yet"}</span>
+          {push?.pushedAt && <span className="text-muted"> · sent {formatDateTime(push.pushedAt)}</span>}
+          {plan?.kind === "skip" && <span className="text-muted"> · {plan.reason}</span>}
+        </p>
+        {mode === "shadow" && (
+          <p className="text-sm text-muted">Trial: sent on hold for comparison. Ship from the usual Amazon/Shopify order in ShipStation.</p>
+        )}
+        {problem && <p className="text-danger">{problem}</p>}
+        {boxes && (
+          <Table>
+            <thead>
+              <tr>
+                <th>Box</th>
+                <th>Product</th>
+                <th>Size (in)</th>
+                <th className="text-right">Weight</th>
+              </tr>
+            </thead>
+            <tbody>
+              {boxes.map((b, i) => (
+                <tr key={i}>
+                  <td className="whitespace-nowrap">
+                    {i + 1} of {boxes.length}
+                    <div className="text-sm text-muted">{b.boxName}</div>
+                  </td>
+                  <td>
+                    {b.productName}
+                    {b.sku && <div className="text-sm text-muted">{b.sku}</div>}
+                  </td>
+                  <td className="whitespace-nowrap">
+                    {b.lengthIn} × {b.widthIn} × {b.heightIn}
+                  </td>
+                  <td className="text-right whitespace-nowrap">{b.weightLb} lb</td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        )}
+        {mode !== "off" && plan?.kind !== "skip" && (
+          <ActionForm action={post(`/api/orders/${o.id}/shipstation-push`)}>
+            <SubmitButton variant="secondary" className="min-h-12 w-full sm:w-auto">
+              {push?.status === "pushed" ? "Send again" : "Send to ShipStation"}
+            </SubmitButton>
+          </ActionForm>
+        )}
+      </div>
     </Card>
   );
 }

@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm";
 
 import type { OrderSource } from "../amazon/order-source";
 import { SpApiError } from "../amazon/sp-api";
+import { shipstationPushConfig } from "../config";
 import { syncBegin, syncEnd, syncPage } from "../amazon/sync";
 import { emailAccounts, suppliers } from "../db/schema";
 import type { DB } from "../db/types";
@@ -21,6 +22,7 @@ import { markSyncFailed } from "../domain/orders";
 import { labelsNotScanned, sendOrderReport } from "../domain/order-report";
 import { checkStockLevels } from "../domain/stock-alerts";
 import { ShipStationError } from "../shipstation/api";
+import { pushOrders, pushSince } from "../shipstation/push";
 import type { ShipStationSource } from "../shipstation/source";
 import {
   ingestEvent as shipstationIngest,
@@ -290,6 +292,21 @@ export function createActivities({
 
     async shipstationFailed(message: string): Promise<void> {
       await markSyncFailed(db, "shipstation", message.slice(0, 1000));
+    },
+
+    /** Send orders to the Lacey Factory store (all that need it, or just these). Off: does nothing. */
+    async shipstationPush(orderIds?: string[]) {
+      const cfg = shipstationPushConfig();
+      if (cfg.mode === "off") return null;
+      const source = needShipStation();
+      if (!cfg.storeId) throw ApplicationFailure.nonRetryable("SHIPSTATION_PUSH needs SHIPSTATION_FACTORY_STORE_ID.", "ShipStationPushConfig");
+      return pushOrders(
+        db,
+        source,
+        { mode: cfg.mode, storeId: cfg.storeId, warehouseId: cfg.warehouseId },
+        // Once per order, so a long sweep isn't taken for dead and started a second time.
+        { since: pushSince(cfg.since), orderIds, heartbeat: () => heartbeat() },
+      );
     },
   };
 }
