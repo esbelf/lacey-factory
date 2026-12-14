@@ -118,6 +118,8 @@ export type OrderFilters = {
   marketplace?: string;
   status?: string;
   problems?: boolean;
+  /** Only orders to fix or to ship. */
+  attention?: boolean;
   q?: string;
   before?: string;
 };

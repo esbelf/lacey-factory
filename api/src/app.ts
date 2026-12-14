@@ -581,23 +581,26 @@ export function createApp(deps: AppDeps) {
           marketplace: f.marketplace || undefined,
           status: f.status || undefined,
           problemsOnly: f.problems === "1",
+          attention: f.attention === "1",
           q: f.q || undefined,
           before: f.before || undefined,
         }),
       );
     })
     .get("/orders/status", need("orders"), async (c) => {
-      const [amazon, shopify, shipstation, problems] = await Promise.all([
+      const [amazon, shopify, shipstation, problems, counts] = await Promise.all([
         ord.syncState(c.var.db, "amazon"),
         ord.syncState(c.var.db, "shopify"),
         ord.syncState(c.var.db, "shipstation"),
         ord.orderProblems(c.var.db),
+        ord.orderCounts(c.var.db),
       ]);
       return c.json({
         amazon: { mode: amazonConfig().mode, sync: amazon },
         shopify: { mode: shopifyConfig().mode, sync: shopify, shop: shopifyConfig().shop },
         shipstation: { mode: shipstationConfig().mode, sync: shipstation },
         problems,
+        counts,
       });
     })
     .get("/orders/:id", need("orders"), async (c) => {

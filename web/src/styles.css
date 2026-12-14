@@ -23,6 +23,7 @@
   --tint: #d7e0ee; /* light-blue-5: selected / highlighted rows */
   --success: #17803d;
   --warn: #f0eb82; /* brand yellow, used as a fill with navy text */
+  --warn-strong: #c9a20a; /* deeper yellow for thin marks (the "to ship" edge on order rows) */
   --danger: #b91c1c;
 }
 
@@ -42,6 +43,7 @@
   --color-tint: var(--tint);
   --color-success: var(--success);
   --color-warn: var(--warn);
+  --color-warn-strong: var(--warn-strong);
   --color-danger: var(--danger);
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
 }

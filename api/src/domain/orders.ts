@@ -3,9 +3,9 @@
 // and a cancel undoes it. Everything here is safe to run again.
 import { todayInMichigan } from "@lacey-factory/shared/feet";
 import { sumMoney } from "@lacey-factory/shared/money";
-import { and, desc, eq, ilike, inArray, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, lt, or, type SQL, sql } from "drizzle-orm";
 
-import { channelSkus, channelSync, customers, orderItems, orders, products, sales, type SyncSource } from "../db/schema";
+import { channelSkus, channelSync, customers, orderItems, orders, products, sales, shipments, type SyncSource } from "../db/schema";
 import type { DB } from "../db/types";
 import { type CustomerInput, matchCustomer } from "./customers";
 import { UserError } from "./errors";
@@ -231,6 +231,8 @@ export type OrderFilters = {
   marketplace?: string;
   status?: string;
   problemsOnly?: boolean;
+  /** Only orders someone has to act on: a line to fix, or paid and not shipped yet. */
+  attention?: boolean;
   q?: string;
   /** Orders purchased before this time (paging). */
   before?: string;
@@ -238,6 +240,37 @@ export type OrderFilters = {
 };
 
 const PROBLEM_STATES: ItemState[] = ["needs_mapping", "needs_recipe"];
+
+const hasProblem = sql`exists (select 1 from ${orderItems} where ${orderItems.orderId} = ${orders.id} and ${inArray(orderItems.state, PROBLEM_STATES)})`;
+
+/** The order's status is in the channel's set (PAID or CANCELED). */
+function statusIn(sets: Partial<Record<SaleSource, Set<string>>>): SQL {
+  return or(...Object.entries(sets).map(([source, set]) => and(eq(orders.source, source as SaleSource), inArray(orders.status, [...set!]))))!;
+}
+
+/** Days we give ourselves to ship when the channel sets no deadline (Shopify, dealers). */
+export const SHIP_WITHIN_DAYS = 2;
+
+/** When the order has to leave: Amazon's latest ship date, else a couple of days after purchase. */
+const shipBy = sql<string>`coalesce(${orders.latestShipDate}, ${orders.purchasedAt} + make_interval(days => ${SHIP_WITHIN_DAYS}))`;
+
+/** Like the morning label report, only recent orders can still be "to ship": older ones predate ShipStation. */
+export const TO_SHIP_WINDOW_DAYS = 30;
+
+/**
+ * From the last 30 days, paid, not canceled, and not shipped by any sign we have: no ShipStation label
+ * that counts, Amazon doesn't say Shipped, Shopify doesn't say fulfilled, and
+ * Amazon isn't shipping it itself (FBA).
+ */
+const toShip = sql<boolean>`(${and(
+  sql`${orders.purchasedAt} > now() - make_interval(days => ${TO_SHIP_WINDOW_DAYS})`,
+  sql`${orders.canceledAt} is null`,
+  statusIn(PAID),
+  sql`${orders.status} <> 'Shipped'`,
+  sql`coalesce(${orders.fulfillmentStatus}, '') not in ('FULFILLED', 'RESTOCKED')`,
+  sql`${orders.fulfillmentChannel} is distinct from 'AFN'`,
+  sql`not exists (select 1 from ${shipments} where ${shipments.orderId} = ${orders.id} and ${shipments.status} = 'completed' and ${shipments.voidedAt} is null)`,
+)})`;
 
 async function itemsFor(db: DB, orderIds: string[]) {
   if (!orderIds.length) return [];
@@ -267,7 +300,7 @@ export async function listOrders(db: DB, f: OrderFilters = {}) {
   const limit = Math.min(f.limit ?? 50, 200);
   const q = f.q?.trim();
   const rows = await db
-    .select({ order: orders, customerName: customerName })
+    .select({ order: orders, customerName: customerName, toShip: toShip.mapWith(Boolean), shipBy: shipBy.mapWith((v) => new Date(v).toISOString()) })
     .from(orders)
     .leftJoin(customers, eq(orders.customerId, customers.id))
     .where(
@@ -277,9 +310,8 @@ export async function listOrders(db: DB, f: OrderFilters = {}) {
         f.marketplace ? eq(orders.marketplace, f.marketplace) : undefined,
         f.status ? eq(orders.status, f.status) : undefined,
         f.before ? lt(orders.purchasedAt, new Date(f.before)) : undefined,
-        f.problemsOnly
-          ? sql`exists (select 1 from ${orderItems} where ${orderItems.orderId} = ${orders.id} and ${inArray(orderItems.state, PROBLEM_STATES)})`
-          : undefined,
+        f.problemsOnly ? hasProblem : undefined,
+        f.attention ? or(hasProblem, toShip) : undefined,
         q
           ? or(
               ilike(orders.externalId, `%${q}%`),
@@ -298,10 +330,12 @@ export async function listOrders(db: DB, f: OrderFilters = {}) {
   const ids = page.map((r) => r.order.id);
   const [items, shipping] = await Promise.all([itemsFor(db, ids), shippingForOrders(db, ids)]);
   return {
-    orders: page.map(({ order: o, customerName }) => ({
+    orders: page.map(({ order: o, customerName, toShip, shipBy }) => ({
       ...withoutRaw(o),
       ...(shipping.get(o.id) ?? NO_SHIPPING),
       customerName,
+      toShip,
+      shipBy,
       items: items.filter((i) => i.item.orderId === o.id).map(slimItem),
     })),
     more: rows.length > limit,
@@ -348,6 +382,18 @@ function orderCogs(items: Awaited<ReturnType<typeof itemsFor>>): number | null {
   const sold = items.filter((i) => i.item.saleId && !i.saleVoided);
   if (!sold.length) return null;
   return sumMoney(sold.flatMap((i) => [i.steelCost, i.boxCost, i.partsCost, i.fabricCost, i.sewingCost].map((n) => n ?? 0)));
+}
+
+/** How many orders wait on someone: lines to fix, then the rest to ship, and how many of those are past their ship-by. Each order counts once, in its first lane. */
+export async function orderCounts(db: DB) {
+  const [row] = await db
+    .select({
+      fix: sql<number>`count(*) filter (where ${hasProblem})::int`,
+      toShip: sql<number>`count(*) filter (where ${toShip} and not ${hasProblem})::int`,
+      late: sql<number>`count(*) filter (where ${toShip} and not ${hasProblem} and ${shipBy} < now())::int`,
+    })
+    .from(orders);
+  return row;
 }
 
 /** What needs a person: unknown SKUs and products without a recipe. */

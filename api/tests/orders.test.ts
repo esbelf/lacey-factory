@@ -16,7 +16,7 @@ import { SpApi, SpApiError } from "../src/amazon/sp-api";
 import { syncBegin, syncEnd, syncPage } from "../src/amazon/sync";
 import * as schema from "../src/db/schema";
 import type { DB } from "../src/db/types";
-import { applyOrder, getOrder, listOrders, mapSku, orderProblems, retryProblems, saveOrder, syncState } from "../src/domain/orders";
+import { applyOrder, getOrder, listOrders, mapSku, orderCounts, orderProblems, retryProblems, saveOrder, syncState } from "../src/domain/orders";
 import * as svc from "../src/domain/services";
 import { adjustSteel, createSteelItem, setProductSteel, steelSummary } from "../src/domain/steel";
 
@@ -252,6 +252,33 @@ describe("orders become sales", () => {
     const [sale] = await db.select().from(schema.sales).where(eq(schema.sales.id, item.saleId!));
     expect(sale.qty).toBe(2);
     expect(await poles()).toBe(before - 8);
+  });
+
+  it("lists the orders someone has to act on: paid and not shipped, or a line to fix", async () => {
+    const ago = new Date(Date.now() - 5 * 86_400_000).toISOString();
+    const order = (id: string, status: string, extra: Record<string, unknown> = {}) => {
+      const f = fakeOrder({ id, market: "US", status, purchasedAt: ago, items: [{ sku: SAMPLE_SKUS.lakeMatXL, qty: 1, price: 399.99 }] });
+      return { ...f, order: { ...f.order, ...extra } };
+    };
+    const before = await orderCounts(db);
+    await save(order("990-0000001-0000001", "Unshipped"));
+    await save(order("990-0000002-0000002", "Shipped"));
+    await save(order("990-0000003-0000003", "Unshipped", { FulfillmentChannel: "AFN" }));
+    await save(order("990-0000004-0000004", "Pending"));
+    await save(order("990-0000005-0000005", "Canceled"));
+
+    const { orders } = await listOrders(db, { attention: true, q: "990-" });
+    expect(orders.map((o) => o.externalId)).toEqual(["990-0000001-0000001"]);
+    expect(orders[0]).toMatchObject({ toShip: true, shipBy: new Date(Date.parse(ago) + 2 * 86_400_000).toISOString() });
+    expect((await listOrders(db, { q: "990-0000002" })).orders[0].toShip).toBe(false);
+    // An old unshipped order predates ShipStation: not "to ship".
+    const old = fakeOrder({ id: "990-0000006-0000006", market: "US", purchasedAt: "2025-01-05T12:00:00Z", items: [{ sku: SAMPLE_SKUS.lakeMatXL, qty: 1, price: 399.99 }] });
+    await save(old);
+    expect((await listOrders(db, { attention: true, q: "990-" })).orders).toHaveLength(1);
+
+    const after = await orderCounts(db);
+    expect(after.toShip - before.toShip).toBe(1);
+    expect(after.late - before.late).toBe(1);
   });
 
   it("Canada orders keep CAD and filter by marketplace", async () => {
